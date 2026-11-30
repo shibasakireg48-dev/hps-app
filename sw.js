@@ -1,5 +1,5 @@
 // HPSメニュー計算アプリ用サービスワーカー：オフラインでも開けるようキャッシュする
-const CACHE = 'hps-v4';
+const CACHE = 'hps-v5';
 const FILES = ['index.html', 'manifest.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }));
