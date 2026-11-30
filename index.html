@@ -32,6 +32,11 @@ table.cal td .d{font-size:12px;color:#666}
 .badge{display:inline-block;font-weight:bold;font-size:12px;padding:1px 6px;border-radius:8px;color:#fff;margin-top:2px}
 .badge.H{background:#2563eb}.badge.P{background:#dc2626}.badge.S{background:#059669}
 .badge.done{opacity:.45}
+.cal td.done-day{background:#a7f3c9}
+.goalbox{background:#1a1a1a;color:#fff;border-radius:10px;padding:12px 16px;margin-top:12px}
+.goalbox .g-title{font-size:13px;color:#fbbf24;font-weight:bold}
+.goalbox .g-row{font-size:17px;margin-top:4px}
+.goalbox .g-row b{font-size:20px}
 .cal td.today{outline:2px solid #f59e0b;outline-offset:-2px}
 .cal td.has{cursor:pointer;background:#f8fafc}
 .cal td .w{font-size:11px;color:#333;display:block}
@@ -173,7 +178,12 @@ function buildAll(){
 function renderTable(){
   const L=lifts(); const out=document.getElementById('out');
   if(!L.length){ out.innerHTML=''; return; }
-  let h='';
+  let h='<div class="goalbox"><span class="g-title">6週間後の目標MAX（1RMの110%）</span>';
+  L.forEach(function(lf){
+    const target=round25(lf.rm*1.1);
+    h+='<div class="g-row">'+lf.name+'：現在 '+lf.rm+'kg → <b>'+target+'kg</b>（+'+(Math.round((target-lf.rm)*10)/10)+'kg）</div>';
+  });
+  h+='</div>';
   L.forEach(function(lf){
     h+='<h3 style="margin:14px 0 4px">'+lf.name+'（1RM '+lf.rm+'kg）</h3>';
     h+='<table><tr><th>週</th><th>H（75%）</th><th>P</th><th>S</th></tr>';
@@ -182,7 +192,7 @@ function renderTable(){
     }
     h+='</table>';
   });
-  h+='<p class="note">6週の最後にMAX測定（目標は1RMの約110%：'+L.map(function(lf){return lf.name+' '+round25(lf.rm*1.1)+'kg';}).join('、')+'）。</p>';
+  h+='<p class="note">6週の最後にMAX測定を行います。</p>';
   out.innerHTML=h;
 }
 function renderCalendar(){
@@ -207,6 +217,7 @@ function renderCalendar(){
     if(idx!==undefined){
       const info=sessionInfo(idx);
       cls+=' has';
+      if(state.done[idx])cls+=' done-day';
       inner+='<span class="badge '+info.type+(state.done[idx]?' done':'')+'">'+info.type+(state.done[idx]?' ✓':'')+'</span>';
       if(L.length)inner+='<span class="w">'+L[0].name.slice(0,3)+' '+weightFor(L[0].rm,info.type,info.weekIdx)+'kg</span>';
       inner+='<span class="w">'+info.week+'週目</span>';
