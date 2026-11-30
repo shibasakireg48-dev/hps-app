@@ -1,0 +1,22 @@
+{
+  "background_color": "#ffffff",
+  "description": "HPS法の6週間メニュー計算アプリ。1RMを入れるとH・P・Sの重量表を出す。",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "lang": "ja",
+  "name": "HPS法 6週間メニュー計算",
+  "short_name": "HPSメニュー",
+  "start_url": "index.html",
+  "theme_color": "#1a1a1a"
+}

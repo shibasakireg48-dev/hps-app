@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1a1a1a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="HPSメニュー">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>HPS法 6週間メニュー計算</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;line-height:1.6;color:#1a1a1a}
+h1{font-size:20px} h2{font-size:17px;margin-top:28px}
+table{border-collapse:collapse;width:100%;margin-top:12px}
+th,td{border:1px solid #ccc;padding:6px 8px;text-align:center;font-size:14px}
+th{background:#f2f2f2}
+label{display:block;margin:8px 0}
+input,select{font-size:16px;padding:6px}
+input[type=number]{width:120px}
+button{font-size:15px;padding:8px 14px;margin:6px 6px 0 0;cursor:pointer}
+.note{font-size:13px;color:#555}
+.wd{display:inline-block;margin:2px 6px 2px 0}
+.wd input{transform:scale(1.2)}
+.cal-head{display:flex;align-items:center;gap:12px;margin-top:8px}
+.cal-head b{font-size:16px}
+table.cal td{height:56px;vertical-align:top;text-align:left;width:14.28%;padding:4px}
+table.cal td .d{font-size:12px;color:#666}
+.badge{display:inline-block;font-weight:bold;font-size:12px;padding:1px 6px;border-radius:8px;color:#fff;margin-top:2px}
+.badge.H{background:#2563eb}.badge.P{background:#dc2626}.badge.S{background:#059669}
+.badge.done{opacity:.45}
+.cal td.today{outline:2px solid #f59e0b;outline-offset:-2px}
+.cal td.has{cursor:pointer;background:#f8fafc}
+.cal td .w{font-size:11px;color:#333;display:block}
+#detail{border:1px solid #ccc;border-radius:8px;padding:12px 14px;margin-top:14px;display:none}
+#detail h3{margin:4px 0 8px;font-size:16px}
+.msg{font-size:13px;color:#b91c1c;min-height:1.2em}
+</style>
+</head>
+<body>
+<h1>HPS法 6週間メニュー計算</h1>
+<p>1RM（MAX重量）を入れると、6週間分のメニュー重量を出します。重量は2.5kg刻みに丸めます。</p>
+
+<h2>設定</h2>
+<label>ベンチプレス 1RM (kg) <input id="bench" type="number" min="20" step="2.5" placeholder="例 120"></label>
+<label>スクワット 1RM (kg) <input id="squat" type="number" min="20" step="2.5" placeholder="任意"></label>
+<label>デッドリフト 1RM (kg) <input id="dead" type="number" min="20" step="2.5" placeholder="任意"></label>
+<label>週に何回トレーニングできる？
+  <select id="freq">
+    <option value="2">週2回</option>
+    <option value="3" selected>週3回</option>
+    <option value="4">週4回</option>
+  </select>
+</label>
+<div>トレーニングする曜日（回数に合わせて選んでね）<br>
+  <span class="wd"><label><input type="checkbox" class="wdin" value="1">月</label></span>
+  <span class="wd"><label><input type="checkbox" class="wdin" value="2">火</label></span>
+  <span class="wd"><label><input type="checkbox" class="wdin" value="3">水</label></span>
+  <span class="wd"><label><input type="checkbox" class="wdin" value="4">木</label></span>
+  <span class="wd"><label><input type="checkbox" class="wdin" value="5">金</label></span>
+  <span class="wd"><label><input type="checkbox" class="wdin" value="6">土</label></span>
+  <span class="wd"><label><input type="checkbox" class="wdin" value="0">日</label></span>
+</div>
+<label>開始日 <input id="start" type="date"></label>
+<div>
+<button onclick="buildAll()">メニューとスケジュールを作る</button>
+<button onclick="document.getElementById('bench').value=130;buildAll()">ベンチ130kgで試す</button>
+</div>
+<p class="msg" id="msg"></p>
+
+<h2>カレンダー</h2>
+<div class="cal-head">
+  <button onclick="moveMonth(-1)">← 前の月</button>
+  <b id="calTitle"></b>
+  <button onclick="moveMonth(1)">次の月 →</button>
+</div>
+<div id="cal"></div>
+<div id="detail"></div>
+
+<h2>6週間の重量表</h2>
+<div id="out"></div>
+
+<p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、選んだ曜日に割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。設定・スケジュール・完了状態はこの端末に保存されます。</p>
+<p class="note">重い重量の日はフォームが崩れない範囲で。ウォームアップを入れて、無理のない重量から。</p>
+
+<script id="core">
+function round25(x){return Math.round(x/2.5)*2.5;}
+const P_PCT=[80,80,85,85,90,90];
+const S_PCT=[85,87.5,90,90,92.5,95];
+const TYPES=['H','P','S'];
+const TOTAL_SESSIONS=18;
+function pctFor(type,weekIdx){ if(type==='H')return 75; if(type==='P')return P_PCT[weekIdx]; return S_PCT[weekIdx]; }
+function weightFor(rm,type,weekIdx){ return round25(rm*pctFor(type,weekIdx)/100); }
+// ISO日付(yyyy-mm-dd)のユーティリティ
+function isoAdd(iso,n){ const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return toIso(d); }
+function toIso(d){ const m=('0'+(d.getMonth()+1)).slice(-2), dd=('0'+d.getDate()).slice(-2); return d.getFullYear()+'-'+m+'-'+dd; }
+function isoDiff(a,b){ return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000); }
+function weekdayOf(iso){ return new Date(iso+'T00:00:00').getDay(); }
+// 開始日以降、選んだ曜日にH→P→Sを順に割り当てて18回分の日付を返す
+function genSchedule(startIso,weekdays){
+  const out=[]; let cur=startIso; let guard=0;
+  while(out.length<TOTAL_SESSIONS && guard<400){
+    if(weekdays.indexOf(weekdayOf(cur))>=0) out.push(cur);
+    cur=isoAdd(cur,1); guard++;
+  }
+  return out;
+}
+// セッションiをnewIsoへ移す。i以降は同じ日数ずれて間隔を保つ。前のセッションより前には移せない。
+function cascadeMove(dates,i,newIso){
+  if(i>0 && isoDiff(dates[i-1],newIso)<=0) return null;
+  const delta=isoDiff(dates[i],newIso);
+  return dates.map(function(d,j){ return j>=i? isoAdd(d,delta): d; });
+}
+function sessionInfo(i){ return {week:Math.floor(i/3)+1, weekIdx:Math.floor(i/3), type:TYPES[i%3]}; }
+</script>
+<script>
+var LS={rm:'hps_rm',set:'hps_settings',dates:'hps_dates',done:'hps_done'};
+var state={rm:{},settings:null,dates:[],done:{}};
+var calCursor=null; // {y, m} 表示中の月
+var selSession=-1;
+
+function saveAll(){
+  try{
+    localStorage.setItem(LS.rm,JSON.stringify(state.rm));
+    localStorage.setItem(LS.set,JSON.stringify(state.settings));
+    localStorage.setItem(LS.dates,JSON.stringify(state.dates));
+    localStorage.setItem(LS.done,JSON.stringify(state.done));
+  }catch(e){}
+}
+function loadAll(){
+  try{
+    state.rm=JSON.parse(localStorage.getItem(LS.rm)||'{}');
+    state.settings=JSON.parse(localStorage.getItem(LS.set)||'null');
+    state.dates=JSON.parse(localStorage.getItem(LS.dates)||'[]');
+    state.done=JSON.parse(localStorage.getItem(LS.done)||'{}');
+  }catch(e){}
+}
+function lifts(){
+  const L=[];
+  if(state.rm.bench)L.push({key:'bench',name:'ベンチプレス',rm:state.rm.bench});
+  if(state.rm.squat)L.push({key:'squat',name:'スクワット',rm:state.rm.squat});
+  if(state.rm.dead)L.push({key:'dead',name:'デッドリフト',rm:state.rm.dead});
+  return L;
+}
+function setsText(type){
+  if(type==='H')return '8回 × 5セット';
+  if(type==='P')return '1回 × 4〜5セット';
+  return '限界まで × 3セット';
+}
+function buildAll(){
+  const msg=document.getElementById('msg'); msg.textContent='';
+  const bench=parseFloat(document.getElementById('bench').value);
+  const squat=parseFloat(document.getElementById('squat').value);
+  const dead=parseFloat(document.getElementById('dead').value);
+  if(!bench){ msg.textContent='ベンチプレスの1RMを入れてね。'; return; }
+  const wds=Array.prototype.map.call(document.querySelectorAll('.wdin:checked'),function(c){return parseInt(c.value,10);});
+  if(!wds.length){ msg.textContent='トレーニングする曜日を1つ以上選んでね。'; return; }
+  let start=document.getElementById('start').value;
+  if(!start) start=toIso(new Date());
+  state.rm={bench:bench};
+  if(squat)state.rm.squat=squat;
+  if(dead)state.rm.dead=dead;
+  state.settings={freq:parseInt(document.getElementById('freq').value,10),weekdays:wds,start:start};
+  state.dates=genSchedule(start,wds);
+  state.done={};
+  selSession=-1;
+  saveAll();
+  renderTable(); renderCalendar(); hideDetail();
+}
+function renderTable(){
+  const L=lifts(); const out=document.getElementById('out');
+  if(!L.length){ out.innerHTML=''; return; }
+  let h='';
+  L.forEach(function(lf){
+    h+='<h3 style="margin:14px 0 4px">'+lf.name+'（1RM '+lf.rm+'kg）</h3>';
+    h+='<table><tr><th>週</th><th>H（75%）</th><th>P</th><th>S</th></tr>';
+    for(let w=0;w<6;w++){
+      h+='<tr><td>'+(w+1)+'週目</td><td>'+weightFor(lf.rm,'H',w)+'kg</td><td>'+weightFor(lf.rm,'P',w)+'kg</td><td>'+weightFor(lf.rm,'S',w)+'kg</td></tr>';
+    }
+    h+='</table>';
+  });
+  h+='<p class="note">6週の最後にMAX測定（目標は1RMの約110%：'+L.map(function(lf){return lf.name+' '+round25(lf.rm*1.1)+'kg';}).join('、')+'）。</p>';
+  out.innerHTML=h;
+}
+function renderCalendar(){
+  const cal=document.getElementById('cal'), title=document.getElementById('calTitle');
+  if(!state.dates.length){ cal.innerHTML='<p class="note">まだスケジュールがありません。「メニューとスケジュールを作る」を押してね。</p>'; title.textContent=''; return; }
+  if(!calCursor){ const d=new Date(state.dates[0]+'T00:00:00'); calCursor={y:d.getFullYear(),m:d.getMonth()}; }
+  const y=calCursor.y, m=calCursor.m;
+  title.textContent=y+'年'+(m+1)+'月';
+  const byDate={};
+  state.dates.forEach(function(d,i){ byDate[d]=i; });
+  const first=new Date(y,m,1), lastDay=new Date(y,m+1,0).getDate();
+  const today=toIso(new Date());
+  const L=lifts();
+  let h='<table class="cal"><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>';
+  for(let i=0;i<first.getDay();i++)h+='<td></td>';
+  for(let d=1;d<=lastDay;d++){
+    const iso=y+'-'+('0'+(m+1)).slice(-2)+'-'+('0'+d).slice(-2);
+    const idx=byDate[iso];
+    const wd=new Date(y,m,d).getDay();
+    let cls='', inner='<span class="d">'+d+'</span>';
+    if(iso===today)cls+=' today';
+    if(idx!==undefined){
+      const info=sessionInfo(idx);
+      cls+=' has';
+      inner+='<span class="badge '+info.type+(state.done[idx]?' done':'')+'">'+info.type+(state.done[idx]?' ✓':'')+'</span>';
+      if(L.length)inner+='<span class="w">'+L[0].name.slice(0,3)+' '+weightFor(L[0].rm,info.type,info.weekIdx)+'kg</span>';
+      inner+='<span class="w">'+info.week+'週目</span>';
+    }
+    h+='<td class="'+cls+'"'+(idx!==undefined?' onclick="showDetail('+idx+')"':'')+'>'+inner+'</td>';
+    if(wd===6 && d<lastDay)h+='</tr><tr>';
+  }
+  h+='</tr></table>';
+  cal.innerHTML=h;
+}
+function moveMonth(n){
+  if(!calCursor)return;
+  calCursor.m+=n;
+  if(calCursor.m<0){calCursor.m=11;calCursor.y--;}
+  if(calCursor.m>11){calCursor.m=0;calCursor.y++;}
+  renderCalendar();
+}
+function showDetail(i){
+  selSession=i;
+  const info=sessionInfo(i), L=lifts();
+  const el=document.getElementById('detail');
+  let h='<h3>'+state.dates[i]+'（'+'日月火水木金土'[weekdayOf(state.dates[i])]+'） '+info.week+'週目 '+info.type+'の日'+(state.done[i]?' ✓完了':'')+'</h3>';
+  h+='<table><tr><th>種目</th><th>重量</th><th>内容</th></tr>';
+  L.forEach(function(lf){ h+='<tr><td>'+lf.name+'</td><td>'+weightFor(lf.rm,info.type,info.weekIdx)+'kg</td><td>'+setsText(info.type)+'</td></tr>'; });
+  h+='</table>';
+  h+='<div style="margin-top:10px">';
+  h+='<button onclick="toggleDone()">'+(state.done[i]?'完了を取り消す':'完了にする')+'</button>';
+  h+='<button onclick="shiftOne()">翌日にずらす</button>';
+  h+='</div>';
+  h+='<label>別の日に移す（この日以降のセッションも同じ日数ずれます） <input type="date" id="moveTo" value="'+state.dates[i]+'"></label>';
+  h+='<button onclick="moveSel()">この日に移す</button>';
+  h+='<p class="msg" id="dmsg"></p>';
+  el.innerHTML=h; el.style.display='block';
+}
+function hideDetail(){ document.getElementById('detail').style.display='none'; selSession=-1; }
+function toggleDone(){
+  if(selSession<0)return;
+  if(state.done[selSession])delete state.done[selSession]; else state.done[selSession]=1;
+  saveAll(); renderCalendar(); showDetail(selSession);
+}
+function shiftOne(){
+  if(selSession<0)return;
+  applyMove(isoAdd(state.dates[selSession],1));
+}
+function moveSel(){
+  const v=document.getElementById('moveTo').value;
+  if(v)applyMove(v);
+}
+function applyMove(newIso){
+  const nd=cascadeMove(state.dates,selSession,newIso);
+  const dm=document.getElementById('dmsg');
+  if(!nd){ if(dm)dm.textContent='前のセッションより前には移せません。'; return; }
+  state.dates=nd; saveAll();
+  const d=new Date(newIso+'T00:00:00'); calCursor={y:d.getFullYear(),m:d.getMonth()};
+  renderCalendar(); showDetail(selSession);
+}
+// 初期表示：保存済みの内容を復元
+loadAll();
+if(state.rm.bench)document.getElementById('bench').value=state.rm.bench;
+if(state.rm.squat)document.getElementById('squat').value=state.rm.squat;
+if(state.rm.dead)document.getElementById('dead').value=state.rm.dead;
+if(state.settings){
+  document.getElementById('freq').value=state.settings.freq;
+  document.getElementById('start').value=state.settings.start;
+  document.querySelectorAll('.wdin').forEach(function(c){ c.checked=state.settings.weekdays.indexOf(parseInt(c.value,10))>=0; });
+}else{
+  document.getElementById('start').value=toIso(new Date());
+  document.querySelectorAll('.wdin').forEach(function(c){ c.checked=['1','3','5'].indexOf(c.value)>=0; });
+}
+if(state.dates.length){ renderTable(); renderCalendar(); }
+else{ document.getElementById('cal').innerHTML='<p class="note">まだスケジュールがありません。「メニューとスケジュールを作る」を押してね。</p>'; }
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(function(){}); }
+</script>
+</body>
+</html>
