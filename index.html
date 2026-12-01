@@ -39,6 +39,8 @@ table.cal td .d{font-size:12px;color:#666}
 .goalbox .g-row{font-size:17px;margin-top:4px}
 .goalbox .g-row b{font-size:20px}
 .cal td.today{outline:2px solid #c68b4e;outline-offset:-2px}
+.cal td.sel{box-shadow:inset 0 0 0 3px #b91c1c}
+table.cal.picking td{cursor:pointer}
 .cal td.has{cursor:pointer;background:#f5efe6}
 .cal td .w{font-size:11px;color:#333;display:block}
 #detail{border:1px solid #d8cbb8;border-radius:8px;padding:12px 14px;margin-top:14px;display:none;background:#fff}
@@ -82,7 +84,7 @@ table.cal td .d{font-size:12px;color:#666}
 <h2>6週間の重量表</h2>
 <div id="out"></div>
 
-<p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、開始日から週の回数に合わせた間隔（週3回なら2〜3日おき）で割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。日にちが合わないときは、カレンダーの日をタップするとその日以降をまとめてずらせます。設定・スケジュール・完了状態はこの端末に保存されます。</p>
+<p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、開始日から週の回数に合わせた間隔（週3回なら2〜3日おき）で割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。日にちが合わないときは、セッションの日をタップして詳細を開き、前倒し・後ろ倒しできます（以降の日も同じ日数ずれます）。詳細を開いたまま別の日をタップしても移せます。設定・スケジュール・完了状態はこの端末に保存されます。</p>
 <p class="note">重い重量の日はフォームが崩れない範囲で。ウォームアップを入れて、無理のない重量から。</p>
 
 <script id="core">
@@ -201,7 +203,7 @@ function renderCalendar(){
   const first=new Date(y,m,1), lastDay=new Date(y,m+1,0).getDate();
   const today=toIso(new Date());
   const L=lifts();
-  let h='<table class="cal"><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>';
+  let h='<table class="cal'+(selSession>=0?' picking':'')+'"><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>';
   for(let i=0;i<first.getDay();i++)h+='<td></td>';
   for(let d=1;d<=lastDay;d++){
     const iso=y+'-'+('0'+(m+1)).slice(-2)+'-'+('0'+d).slice(-2);
@@ -217,7 +219,11 @@ function renderCalendar(){
       if(L.length)inner+='<span class="w">'+L[0].name.slice(0,3)+' '+weightFor(L[0].rm,info.type,info.weekIdx)+'kg</span>';
       inner+='<span class="w">'+info.week+'週目</span>';
     }
-    h+='<td class="'+cls+'"'+(idx!==undefined?' onclick="showDetail('+idx+')"':'')+'>'+inner+'</td>';
+    if(idx===selSession)cls+=' sel';
+    let onclick='';
+    if(idx!==undefined)onclick=' onclick="showDetail('+idx+')"';
+    else if(selSession>=0)onclick=' onclick="calDayTap(\''+iso+'\')"';
+    h+='<td class="'+cls+'"'+onclick+'>'+inner+'</td>';
     if(wd===6 && d<lastDay)h+='</tr><tr>';
   }
   h+='</tr></table>';
@@ -240,10 +246,12 @@ function showDetail(i){
   h+='</table>';
   h+='<div style="margin-top:10px">';
   h+='<button onclick="toggleDone()">'+(state.done[i]?'完了を取り消す':'完了にする')+'</button>';
-  h+='<button onclick="shiftOne()">翌日にずらす</button>';
+  h+='<button onclick="shiftBack()">1日前倒し</button>';
+  h+='<button onclick="shiftOne()">1日後ろ倒し</button>';
   h+='</div>';
   h+='<label>別の日に移す（この日以降のセッションも同じ日数ずれます） <input type="date" id="moveTo" value="'+state.dates[i]+'"></label>';
   h+='<button onclick="moveSel()">この日に移す</button>';
+  h+='<p class="note">この詳細を開いたまま、カレンダーの別の日をタップしてもその日に移せます。前倒し・後ろ倒しどちらの場合も、以降のセッションが同じ日数ずれます（前のセッションの日以前には移せません）。</p>';
   h+='<p class="msg" id="dmsg"></p>';
   el.innerHTML=h; el.style.display='block';
 }
@@ -256,6 +264,14 @@ function toggleDone(){
 function shiftOne(){
   if(selSession<0)return;
   applyMove(isoAdd(state.dates[selSession],1));
+}
+function shiftBack(){
+  if(selSession<0)return;
+  applyMove(isoAdd(state.dates[selSession],-1));
+}
+function calDayTap(iso){
+  if(selSession<0)return;
+  applyMove(iso);
 }
 function moveSel(){
   const v=document.getElementById('moveTo').value;
