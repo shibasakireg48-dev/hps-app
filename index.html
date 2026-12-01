@@ -55,21 +55,15 @@ table.cal td .d{font-size:12px;color:#666}
 <label>スクワット 1RM (kg) <input id="squat" type="number" min="20" step="2.5" placeholder="任意"></label>
 <label>デッドリフト 1RM (kg) <input id="dead" type="number" min="20" step="2.5" placeholder="任意"></label>
 <label>週に何回トレーニングできる？
-  <select id="freq">
+  <select id="freq" onchange="updFreqHint()">
+    <option value="1">週1回</option>
     <option value="2">週2回</option>
     <option value="3" selected>週3回</option>
     <option value="4">週4回</option>
+    <option value="5">週5回</option>
   </select>
+  <span class="note" id="freqHint"></span>
 </label>
-<div>トレーニングする曜日（回数に合わせて選んでね）<br>
-  <span class="wd"><label><input type="checkbox" class="wdin" value="1">月</label></span>
-  <span class="wd"><label><input type="checkbox" class="wdin" value="2">火</label></span>
-  <span class="wd"><label><input type="checkbox" class="wdin" value="3">水</label></span>
-  <span class="wd"><label><input type="checkbox" class="wdin" value="4">木</label></span>
-  <span class="wd"><label><input type="checkbox" class="wdin" value="5">金</label></span>
-  <span class="wd"><label><input type="checkbox" class="wdin" value="6">土</label></span>
-  <span class="wd"><label><input type="checkbox" class="wdin" value="0">日</label></span>
-</div>
 <label>開始日 <input id="start" type="date"></label>
 <div>
 <button onclick="buildAll()">メニューとスケジュールを作る</button>
@@ -88,7 +82,7 @@ table.cal td .d{font-size:12px;color:#666}
 <h2>6週間の重量表</h2>
 <div id="out"></div>
 
-<p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、選んだ曜日に割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。設定・スケジュール・完了状態はこの端末に保存されます。</p>
+<p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、開始日から週の回数に合わせた間隔（週3回なら2〜3日おき）で割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。日にちが合わないときは、カレンダーの日をタップするとその日以降をまとめてずらせます。設定・スケジュール・完了状態はこの端末に保存されます。</p>
 <p class="note">重い重量の日はフォームが崩れない範囲で。ウォームアップを入れて、無理のない重量から。</p>
 
 <script id="core">
@@ -104,13 +98,10 @@ function isoAdd(iso,n){ const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()
 function toIso(d){ const m=('0'+(d.getMonth()+1)).slice(-2), dd=('0'+d.getDate()).slice(-2); return d.getFullYear()+'-'+m+'-'+dd; }
 function isoDiff(a,b){ return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000); }
 function weekdayOf(iso){ return new Date(iso+'T00:00:00').getDay(); }
-// 開始日以降、選んだ曜日にH→P→Sを順に割り当てて18回分の日付を返す
-function genSchedule(startIso,weekdays){
-  const out=[]; let cur=startIso; let guard=0;
-  while(out.length<TOTAL_SESSIONS && guard<400){
-    if(weekdays.indexOf(weekdayOf(cur))>=0) out.push(cur);
-    cur=isoAdd(cur,1); guard++;
-  }
+// 開始日から、週freq回のペースに合わせた間隔で18回分の日付を返す（H→P→Sの順）
+function genSchedule(startIso,freq){
+  const out=[];
+  for(let k=0;k<TOTAL_SESSIONS;k++) out.push(isoAdd(startIso,Math.round(k*7/freq)));
   return out;
 }
 // セッションiをnewIsoへ移す。i以降は同じ日数ずれて間隔を保つ。前のセッションより前には移せない。
@@ -155,21 +146,25 @@ function setsText(type){
   if(type==='P')return '1回 × 4〜5セット';
   return '限界まで × 3セット';
 }
+function updFreqHint(){
+  const f=parseInt(document.getElementById('freq').value,10);
+  const map={1:'7日おき',2:'3〜4日おき',3:'2〜3日おき',4:'1〜2日おき',5:'1〜2日おき'};
+  document.getElementById('freqHint').textContent='開始日から'+(map[f]||'')+'のペースで自動で割り当てます';
+}
 function buildAll(){
   const msg=document.getElementById('msg'); msg.textContent='';
   const bench=parseFloat(document.getElementById('bench').value);
   const squat=parseFloat(document.getElementById('squat').value);
   const dead=parseFloat(document.getElementById('dead').value);
   if(!bench){ msg.textContent='ベンチプレスの1RMを入れてね。'; return; }
-  const wds=Array.prototype.map.call(document.querySelectorAll('.wdin:checked'),function(c){return parseInt(c.value,10);});
-  if(!wds.length){ msg.textContent='トレーニングする曜日を1つ以上選んでね。'; return; }
   let start=document.getElementById('start').value;
   if(!start) start=toIso(new Date());
   state.rm={bench:bench};
   if(squat)state.rm.squat=squat;
   if(dead)state.rm.dead=dead;
-  state.settings={freq:parseInt(document.getElementById('freq').value,10),weekdays:wds,start:start};
-  state.dates=genSchedule(start,wds);
+  const freq=parseInt(document.getElementById('freq').value,10);
+  state.settings={freq:freq,start:start};
+  state.dates=genSchedule(start,freq);
   state.done={};
   selSession=-1;
   saveAll();
@@ -282,11 +277,10 @@ if(state.rm.dead)document.getElementById('dead').value=state.rm.dead;
 if(state.settings){
   document.getElementById('freq').value=state.settings.freq;
   document.getElementById('start').value=state.settings.start;
-  document.querySelectorAll('.wdin').forEach(function(c){ c.checked=state.settings.weekdays.indexOf(parseInt(c.value,10))>=0; });
 }else{
   document.getElementById('start').value=toIso(new Date());
-  document.querySelectorAll('.wdin').forEach(function(c){ c.checked=['1','3','5'].indexOf(c.value)>=0; });
 }
+updFreqHint();
 if(state.dates.length){ renderTable(); renderCalendar(); }
 else{ document.getElementById('cal').innerHTML='<p class="note">まだスケジュールがありません。「メニューとスケジュールを作る」を押してね。</p>'; }
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(function(){}); }
