@@ -1,5 +1,5 @@
 // HPSメニュー計算アプリ用サービスワーカー：オフラインでも開けるようキャッシュする
-const CACHE = 'hps-v8';
+const CACHE = 'hps-v9';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
@@ -44,10 +44,18 @@ self.addEventListener('periodicsync', function (e) {
       var today = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
       var hhmm = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
       if (hhmm < data.time) return;
+      // 種目ごとに保管されるため、今日の未完了セッションをまとめて1回通知する
+      var todays = [];
       for (var i = 0; i < data.sessions.length; i++) {
         var s = data.sessions[i];
-        if (s.date === today && !data.done[i] && data.lastNotified !== today + '#' + i) {
-          return self.registration.showNotification('今日はトレーニングの日', { body: s.text, icon: 'icon-192.png', tag: 'hps-reminder' });
+        var done = (s.done !== undefined) ? s.done : (data.done && data.done[i]);
+        if (s.date === today && !done) todays.push(s);
+      }
+      if (todays.length) {
+        var key = todays.map(function (s) { return s.key || (today + '#' + data.sessions.indexOf(s)); }).join('|');
+        if (data.lastNotified !== key) {
+          var body = todays.map(function (s) { return s.text; }).join(' / ');
+          return self.registration.showNotification('今日はトレーニングの日', { body: body, icon: 'icon-192.png', tag: 'hps-reminder' });
         }
       }
     });

@@ -48,16 +48,27 @@ table.cal.picking td{cursor:pointer}
 .msg{font-size:13px;color:#b91c1c;min-height:1.2em}
 .hist td{text-align:left}
 .hist .del{background:#fff;color:#b91c1c;border:1px solid #d8cbb8;padding:2px 8px;font-size:13px;margin:0}
+.lift-picker{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.lift-picker button{background:#fff;color:#221c15;border:2px solid #d8cbb8;margin:0}
+.lift-picker button.active{background:#1b1712;color:#e6c188;border-color:#1b1712;font-weight:bold}
+.lift-picker button .sub{display:block;font-size:11px;font-weight:normal;opacity:.8}
+.past td{text-align:left}
+.past button{background:#fff;color:#221c15;border:1px solid #d8cbb8;padding:2px 8px;font-size:13px;margin:0 4px 0 0}
+.past button.del{color:#b91c1c}
+#chart{width:100%;height:260px;background:#fff;border:1px solid #d8cbb8;border-radius:8px}
+.plateau{background:#fff7e8;border:1px solid #c68b4e;border-radius:8px;padding:12px 14px;margin-top:12px}
+.plateau h3{margin:4px 0 8px;font-size:15px}
+.plateau ul{margin:6px 0;padding-left:20px}
 </style>
 </head>
 <body>
 <h1>HPS法 6週間メニュー計算</h1>
-<p>1RM（MAX重量）を入れると、6週間分のメニュー重量を出します。重量は2.5kg刻みに丸めます。</p>
+<p>種目を選んで1RM（MAX重量）を入れると、6週間分のメニュー重量を出します。重量は2.5kg刻みに丸めます。スケジュールは種目ごとに保管されるので、別の種目を作っても消えません。</p>
 
 <h2>設定</h2>
-<label>ベンチプレス 1RM (kg) <input id="bench" type="number" min="20" step="2.5" placeholder="例 120"></label>
-<label>スクワット 1RM (kg) <input id="squat" type="number" min="20" step="2.5" placeholder="任意"></label>
-<label>デッドリフト 1RM (kg) <input id="dead" type="number" min="20" step="2.5" placeholder="任意"></label>
+<p style="margin:8px 0 0">まず種目を選んでね</p>
+<div class="lift-picker" id="liftPicker"></div>
+<label><span id="rmLabel">ベンチプレス</span> 1RM (kg) <input id="rmInput" type="number" min="20" step="2.5" placeholder="例 120"></label>
 <label>週に何回トレーニングできる？
   <select id="freq" onchange="updFreqHint()">
     <option value="1">週1回</option>
@@ -70,11 +81,11 @@ table.cal.picking td{cursor:pointer}
 </label>
 <label>開始日 <input id="start" type="date"></label>
 <div>
-<button onclick="buildAll()">メニューとスケジュールを作る</button>
+<button onclick="buildAll()">この種目のメニューとスケジュールを作る</button>
 </div>
 <p class="msg" id="msg"></p>
 
-<h2>カレンダー</h2>
+<h2>カレンダー（<span class="curLiftName">ベンチプレス</span>）</h2>
 <div class="cal-head">
   <button onclick="moveMonth(-1)">← 前の月</button>
   <b id="calTitle"></b>
@@ -83,8 +94,12 @@ table.cal.picking td{cursor:pointer}
 <div id="cal"></div>
 <div id="detail"></div>
 
-<h2>6週間の重量表</h2>
+<h2>6週間の重量表（<span class="curLiftName">ベンチプレス</span>）</h2>
 <div id="out"></div>
+
+<h2>過去のプログラム</h2>
+<p class="note">同じ種目でスケジュールを作り直すと、前のプログラムはここに保管されます。「復元」で現在のプログラムと入れ替えられます。</p>
+<div id="pastPrograms"></div>
 
 <h2>通知リマインド</h2>
 <label><input type="checkbox" id="notifyOn" onchange="onNotifyToggle()"> トレーニング予定日に通知する</label>
@@ -93,7 +108,7 @@ table.cal.picking td{cursor:pointer}
 <p class="note">予定日の指定時刻以降にアプリを開いたとき（または対応ブラウザの定期同期時）に通知します。アプリを閉じている間の正確な時刻の通知は、ブラウザの仕様上保証されません。</p>
 
 <h2>トレーニング記録・履歴</h2>
-<p class="note">カレンダーでセッションを「完了」にすると、その日の実施記録が自動で残ります。手動でも追加できます。</p>
+<p class="note">カレンダーのセッション詳細から実際に持ち上げた重量を記録できます。「完了」にすると予定重量での記録も自動で残ります。手動でも追加できます。</p>
 <label>日付 <input type="date" id="histDate"></label>
 <label>種目
   <select id="histLift">
@@ -111,11 +126,17 @@ table.cal.picking td{cursor:pointer}
 <p class="msg" id="histMsg"></p>
 <div id="history"></div>
 
+<h2>重量の推移グラフ</h2>
+<div class="lift-picker" id="graphPicker"></div>
+<canvas id="chart"></canvas>
+<p class="note" id="chartNote"></p>
+<div id="plateauBox"></div>
+
 <h2>データ</h2>
 <div><button onclick="exportData()">データをJSONでエクスポート</button></div>
-<p class="note">設定・スケジュール・完了状態・記録・通知設定をまとめてダウンロードします。</p>
+<p class="note">種目ごとのプログラム・過去のプログラム・記録・通知設定をまとめてダウンロードします。</p>
 
-<p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、開始日から週の回数に合わせた間隔（週3回なら2〜3日おき）で割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。日にちが合わないときは、セッションの日をタップして詳細を開き、前倒し・後ろ倒しできます（以降の日も同じ日数ずれます）。詳細を開いたまま別の日をタップしても移せます。設定・スケジュール・完了状態はこの端末に保存されます。</p>
+<p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、開始日から週の回数に合わせた間隔（週3回なら2〜3日おき）で割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。日にちが合わないときは、セッションの日をタップして詳細を開き、前倒し・後ろ倒しできます（以降の日も同じ日数ずれます）。詳細を開いたまま別の日をタップしても移せます。設定・スケジュール・完了状態は種目ごとにこの端末に保存されます。</p>
 <p class="note">重い重量の日はフォームが崩れない範囲で。ウォームアップを入れて、無理のない重量から。</p>
 
 <script id="core">
@@ -124,6 +145,12 @@ const P_PCT=[80,80,85,85,90,90];
 const S_PCT=[85,87.5,90,90,92.5,95];
 const TYPES=['H','P','S'];
 const TOTAL_SESSIONS=18;
+const LIFT_KEYS=['bench','squat','dead'];
+const LIFT_NAMES={bench:'ベンチプレス',squat:'スクワット',dead:'デッドリフト'};
+function liftKeyOfName(name){
+  for(var i=0;i<LIFT_KEYS.length;i++) if(LIFT_NAMES[LIFT_KEYS[i]]===name) return LIFT_KEYS[i];
+  return 'other';
+}
 function pctFor(type,weekIdx){ if(type==='H')return 75; if(type==='P')return P_PCT[weekIdx]; return S_PCT[weekIdx]; }
 function weightFor(rm,type,weekIdx){ return round25(rm*pctFor(type,weekIdx)/100); }
 // ISO日付(yyyy-mm-dd)のユーティリティ
@@ -144,45 +171,131 @@ function cascadeMove(dates,i,newIso){
   return dates.map(function(d,j){ return j>=i? isoAdd(d,delta): d; });
 }
 function sessionInfo(i){ return {week:Math.floor(i/3)+1, weekIdx:Math.floor(i/3), type:TYPES[i%3]}; }
+// 旧データ（単一スケジュール＋種目別1RM）から種目別プログラムへ移行する。
+// 旧仕様は1つのスケジュールで全種目を同じ日に行う形だったため、
+// 登録済みの各1RMの種目に同じ日付・完了状態を引き継ぐ（以後は種目ごとに独立）。
+function migrateLegacy(old){
+  old=old||{};
+  var rm=old.rm||{}, settings=old.settings||null;
+  var dates=Array.isArray(old.dates)?old.dates:[];
+  var done=old.done||{};
+  var programs={};
+  LIFT_KEYS.forEach(function(key){
+    if(rm[key]){
+      programs[key]={rm:rm[key],freq:settings?settings.freq:3,
+        start:settings?settings.start:(dates[0]||''),
+        dates:dates.slice(),done:Object.assign({},done),
+        createdAt:'',updatedAt:'',migrated:true};
+    }
+  });
+  var currentLift='bench';
+  if(!programs.bench){
+    for(var i=0;i<LIFT_KEYS.length;i++){ if(programs[LIFT_KEYS[i]]){ currentLift=LIFT_KEYS[i]; break; } }
+  }
+  var history=(Array.isArray(old.history)?old.history:[]).map(function(r){
+    var c=Object.assign({},r);
+    if(!c.liftKey)c.liftKey=liftKeyOfName(c.lift);
+    return c;
+  });
+  return {version:2,currentLift:currentLift,programs:programs,pastPrograms:[],
+    history:history,notify:old.notify||{enabled:false,time:'07:00',lastNotified:''}};
+}
+// 記録から日ごとの最大重量の系列を作る（グラフ用）
+function dailyMaxSeries(records){
+  var byDate={};
+  (records||[]).forEach(function(r){
+    if(!r||!r.date||!(r.weight>0))return;
+    if(!byDate[r.date]||r.weight>byDate[r.date])byDate[r.date]=r.weight;
+  });
+  return Object.keys(byDate).sort().map(function(d){return {date:d,weight:byDate[d]};});
+}
+// 伸び悩み検知：全体の最大重量を最後に記録してから28日以上経ち、
+// その後も3日分以上の記録があるのに更新できていない場合に返す
+function detectPlateau(series,todayIso){
+  if(!series||series.length<6)return null;
+  var maxW=0;
+  series.forEach(function(p){ if(p.weight>maxW)maxW=p.weight; });
+  var lastMaxDate='';
+  series.forEach(function(p){ if(p.weight===maxW)lastMaxDate=p.date; });
+  var daysSince=isoDiff(lastMaxDate,todayIso);
+  var recordsAfter=series.filter(function(p){return p.date>lastMaxDate;}).length;
+  if(daysSince>=28&&recordsAfter>=3){
+    return {maxWeight:maxW,lastMaxDate:lastMaxDate,daysSince:daysSince,recordsAfter:recordsAfter};
+  }
+  return null;
+}
 </script>
 <script>
-var LS={rm:'hps_rm',set:'hps_settings',dates:'hps_dates',done:'hps_done',hist:'hps_history',notify:'hps_notify'};
-var state={rm:{},settings:null,dates:[],done:{},history:[],notify:{enabled:false,time:'07:00',lastNotified:''}};
+var LS_V2='hps_v2';
+var LS_OLD={rm:'hps_rm',set:'hps_settings',dates:'hps_dates',done:'hps_done',hist:'hps_history',notify:'hps_notify'};
+var state={version:2,currentLift:'bench',programs:{},pastPrograms:[],history:[],
+  notify:{enabled:false,time:'07:00',lastNotified:''}};
 var calCursor=null; // {y, m} 表示中の月
 var selSession=-1;
+var graphLift='bench';
 
 function saveAll(){
-  try{
-    localStorage.setItem(LS.rm,JSON.stringify(state.rm));
-    localStorage.setItem(LS.set,JSON.stringify(state.settings));
-    localStorage.setItem(LS.dates,JSON.stringify(state.dates));
-    localStorage.setItem(LS.done,JSON.stringify(state.done));
-    localStorage.setItem(LS.hist,JSON.stringify(state.history));
-    localStorage.setItem(LS.notify,JSON.stringify(state.notify));
-  }catch(e){}
+  try{ localStorage.setItem(LS_V2,JSON.stringify(state)); }catch(e){}
 }
 function loadAll(){
   try{
-    state.rm=JSON.parse(localStorage.getItem(LS.rm)||'{}');
-    state.settings=JSON.parse(localStorage.getItem(LS.set)||'null');
-    state.dates=JSON.parse(localStorage.getItem(LS.dates)||'[]');
-    state.done=JSON.parse(localStorage.getItem(LS.done)||'{}');
-    state.history=JSON.parse(localStorage.getItem(LS.hist)||'[]');
-    var n=JSON.parse(localStorage.getItem(LS.notify)||'null');
-    if(n)state.notify=n;
+    var v2=JSON.parse(localStorage.getItem(LS_V2)||'null');
+    if(v2&&v2.version===2&&v2.programs){
+      state=v2;
+      if(!state.pastPrograms)state.pastPrograms=[];
+      if(!state.history)state.history=[];
+      if(!state.notify)state.notify={enabled:false,time:'07:00',lastNotified:''};
+      if(LIFT_KEYS.indexOf(state.currentLift)<0)state.currentLift='bench';
+      return;
+    }
+    // 旧キーから移行（旧キーはバックアップとして残す）
+    var old={
+      rm:JSON.parse(localStorage.getItem(LS_OLD.rm)||'{}'),
+      settings:JSON.parse(localStorage.getItem(LS_OLD.set)||'null'),
+      dates:JSON.parse(localStorage.getItem(LS_OLD.dates)||'[]'),
+      done:JSON.parse(localStorage.getItem(LS_OLD.done)||'{}'),
+      history:JSON.parse(localStorage.getItem(LS_OLD.hist)||'[]'),
+      notify:JSON.parse(localStorage.getItem(LS_OLD.notify)||'null')
+    };
+    state=migrateLegacy(old);
+    saveAll();
   }catch(e){}
 }
-function lifts(){
-  const L=[];
-  if(state.rm.bench)L.push({key:'bench',name:'ベンチプレス',rm:state.rm.bench});
-  if(state.rm.squat)L.push({key:'squat',name:'スクワット',rm:state.rm.squat});
-  if(state.rm.dead)L.push({key:'dead',name:'デッドリフト',rm:state.rm.dead});
-  return L;
-}
+function curProg(){ return state.programs[state.currentLift]||null; }
 function setsText(type){
   if(type==='H')return '8回 × 5セット';
   if(type==='P')return '1回 × 4〜5セット';
   return '限界まで × 3セット';
+}
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+
+/* ---------- 種目選択・設定 ---------- */
+function renderLiftPicker(){
+  var el=document.getElementById('liftPicker');
+  el.innerHTML=LIFT_KEYS.map(function(key){
+    var p=state.programs[key];
+    var sub=p&&p.dates&&p.dates.length?('1RM '+p.rm+'kg・実施中'):(p?('1RM '+p.rm+'kg'):'未登録');
+    return '<button class="'+(key===state.currentLift?'active':'')+'" aria-pressed="'+(key===state.currentLift)+
+      '" onclick="selectLift(\''+key+'\')">'+LIFT_NAMES[key]+'<span class="sub">'+sub+'</span></button>';
+  }).join('');
+  var names=document.querySelectorAll('.curLiftName');
+  for(var i=0;i<names.length;i++)names[i].textContent=LIFT_NAMES[state.currentLift];
+}
+function syncInputs(){
+  var p=curProg();
+  document.getElementById('rmLabel').textContent=LIFT_NAMES[state.currentLift];
+  document.getElementById('rmInput').value=p?p.rm:'';
+  document.getElementById('freq').value=p?p.freq:3;
+  document.getElementById('start').value=(p&&p.start)?p.start:toIso(new Date());
+  document.getElementById('histLift').value=LIFT_NAMES[state.currentLift];
+  updFreqHint();
+}
+function selectLift(key){
+  state.currentLift=key;
+  graphLift=key;
+  selSession=-1; calCursor=null;
+  saveAll();
+  syncInputs(); renderAll(); hideDetail();
 }
 function updFreqHint(){
   const f=parseInt(document.getElementById('freq').value,10);
@@ -191,54 +304,56 @@ function updFreqHint(){
 }
 function buildAll(){
   const msg=document.getElementById('msg'); msg.textContent='';
-  const bench=parseFloat(document.getElementById('bench').value);
-  const squat=parseFloat(document.getElementById('squat').value);
-  const dead=parseFloat(document.getElementById('dead').value);
-  if(!bench){ msg.textContent='ベンチプレスの1RMを入れてね。'; return; }
+  const key=state.currentLift, name=LIFT_NAMES[key];
+  const rm=parseFloat(document.getElementById('rmInput').value);
+  if(!rm){ msg.textContent=name+'の1RMを入れてね。'; return; }
   let start=document.getElementById('start').value;
   if(!start) start=toIso(new Date());
-  state.rm={bench:bench};
-  if(squat)state.rm.squat=squat;
-  if(dead)state.rm.dead=dead;
   const freq=parseInt(document.getElementById('freq').value,10);
-  state.settings={freq:freq,start:start};
-  state.dates=genSchedule(start,freq);
-  state.done={};
-  selSession=-1;
+  const existing=curProg();
+  if(existing&&existing.dates&&existing.dates.length){
+    var doneCount=Object.keys(existing.done||{}).length;
+    if(!confirm(name+'の既存スケジュール（開始日 '+existing.start+'、完了 '+doneCount+'/'+TOTAL_SESSIONS+'回）があります。\n作り直すと既存分は「過去のプログラム」に保管されます。続けますか？'))return;
+    var archived=Object.assign({},existing,{lift:key,archivedAt:toIso(new Date())});
+    state.pastPrograms.push(archived);
+  }
+  var now=toIso(new Date());
+  state.programs[key]={rm:rm,freq:freq,start:start,dates:genSchedule(start,freq),done:{},
+    createdAt:now,updatedAt:now};
+  selSession=-1; calCursor=null;
   saveAll();
-  renderTable(); renderCalendar(); hideDetail(); syncReminderData();
+  renderAll(); hideDetail(); syncReminderData();
 }
+
+/* ---------- 重量表・カレンダー・詳細 ---------- */
 function renderTable(){
-  const L=lifts(); const out=document.getElementById('out');
-  if(!L.length){ out.innerHTML=''; return; }
+  const out=document.getElementById('out');
+  const p=curProg(), name=LIFT_NAMES[state.currentLift];
+  if(!p||!p.rm){ out.innerHTML='<p class="note">まだ'+name+'のプログラムがありません。上の設定で作ってね。</p>'; return; }
+  const target=round25(p.rm*1.1);
   let h='<div class="goalbox"><span class="g-title">6週間後の目標MAX（1RMの110%）</span>';
-  L.forEach(function(lf){
-    const target=round25(lf.rm*1.1);
-    h+='<div class="g-row">'+lf.name+'：現在 '+lf.rm+'kg → <b>'+target+'kg</b>（+'+(Math.round((target-lf.rm)*10)/10)+'kg）</div>';
-  });
-  h+='</div>';
-  L.forEach(function(lf){
-    h+='<h3 style="margin:14px 0 4px">'+lf.name+'（1RM '+lf.rm+'kg）</h3>';
-    h+='<table><tr><th>週</th><th>H（75%）</th><th>P</th><th>S</th></tr>';
-    for(let w=0;w<6;w++){
-      h+='<tr><td>'+(w+1)+'週目</td><td>'+weightFor(lf.rm,'H',w)+'kg</td><td>'+weightFor(lf.rm,'P',w)+'kg</td><td>'+weightFor(lf.rm,'S',w)+'kg</td></tr>';
-    }
-    h+='</table>';
-  });
-  h+='<p class="note">6週の最後にMAX測定を行います。</p>';
+  h+='<div class="g-row">'+name+'：現在 '+p.rm+'kg → <b>'+target+'kg</b>（+'+(Math.round((target-p.rm)*10)/10)+'kg）</div></div>';
+  h+='<table><tr><th>週</th><th>H（75%）</th><th>P</th><th>S</th></tr>';
+  for(let w=0;w<6;w++){
+    h+='<tr><td>'+(w+1)+'週目</td><td>'+weightFor(p.rm,'H',w)+'kg</td><td>'+weightFor(p.rm,'P',w)+'kg</td><td>'+weightFor(p.rm,'S',w)+'kg</td></tr>';
+  }
+  h+='</table><p class="note">6週の最後にMAX測定を行います。</p>';
   out.innerHTML=h;
 }
 function renderCalendar(){
   const cal=document.getElementById('cal'), title=document.getElementById('calTitle');
-  if(!state.dates.length){ cal.innerHTML='<p class="note">まだスケジュールがありません。「メニューとスケジュールを作る」を押してね。</p>'; title.textContent=''; return; }
-  if(!calCursor){ const d=new Date(state.dates[0]+'T00:00:00'); calCursor={y:d.getFullYear(),m:d.getMonth()}; }
+  const p=curProg();
+  if(!p||!p.dates||!p.dates.length){
+    cal.innerHTML='<p class="note">まだ'+LIFT_NAMES[state.currentLift]+'のスケジュールがありません。「この種目のメニューとスケジュールを作る」を押してね。</p>';
+    title.textContent=''; return;
+  }
+  if(!calCursor){ const d=new Date(p.dates[0]+'T00:00:00'); calCursor={y:d.getFullYear(),m:d.getMonth()}; }
   const y=calCursor.y, m=calCursor.m;
   title.textContent=y+'年'+(m+1)+'月';
   const byDate={};
-  state.dates.forEach(function(d,i){ byDate[d]=i; });
+  p.dates.forEach(function(d,i){ byDate[d]=i; });
   const first=new Date(y,m,1), lastDay=new Date(y,m+1,0).getDate();
   const today=toIso(new Date());
-  const L=lifts();
   let h='<table class="cal'+(selSession>=0?' picking':'')+'"><tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>';
   for(let i=0;i<first.getDay();i++)h+='<td></td>';
   for(let d=1;d<=lastDay;d++){
@@ -250,9 +365,9 @@ function renderCalendar(){
     if(idx!==undefined){
       const info=sessionInfo(idx);
       cls+=' has';
-      if(state.done[idx])cls+=' done-day';
-      inner+='<span class="badge '+info.type+(state.done[idx]?' done':'')+'">'+info.type+(state.done[idx]?' ✓':'')+'</span>';
-      if(L.length)inner+='<span class="w">'+L[0].name.slice(0,3)+' '+weightFor(L[0].rm,info.type,info.weekIdx)+'kg</span>';
+      if(p.done[idx])cls+=' done-day';
+      inner+='<span class="badge '+info.type+(p.done[idx]?' done':'')+'">'+info.type+(p.done[idx]?' ✓':'')+'</span>';
+      inner+='<span class="w">'+weightFor(p.rm,info.type,info.weekIdx)+'kg</span>';
       inner+='<span class="w">'+info.week+'週目</span>';
     }
     if(idx===selSession)cls+=' sel';
@@ -273,83 +388,123 @@ function moveMonth(n){
   renderCalendar();
 }
 function showDetail(i){
+  const p=curProg(); if(!p)return;
   selSession=i;
-  const info=sessionInfo(i), L=lifts();
+  const info=sessionInfo(i), name=LIFT_NAMES[state.currentLift];
+  const planned=weightFor(p.rm,info.type,info.weekIdx);
   const el=document.getElementById('detail');
-  let h='<h3>'+state.dates[i]+'（'+'日月火水木金土'[weekdayOf(state.dates[i])]+'） '+info.week+'週目 '+info.type+'の日'+(state.done[i]?' ✓完了':'')+'</h3>';
-  h+='<table><tr><th>種目</th><th>重量</th><th>内容</th></tr>';
-  L.forEach(function(lf){ h+='<tr><td>'+lf.name+'</td><td>'+weightFor(lf.rm,info.type,info.weekIdx)+'kg</td><td>'+setsText(info.type)+'</td></tr>'; });
-  h+='</table>';
+  let h='<h3>'+p.dates[i]+'（'+'日月火水木金土'[weekdayOf(p.dates[i])]+'） '+name+' '+info.week+'週目 '+info.type+'の日'+(p.done[i]?' ✓完了':'')+'</h3>';
+  h+='<table><tr><th>種目</th><th>予定重量</th><th>内容</th></tr>';
+  h+='<tr><td>'+name+'</td><td>'+planned+'kg</td><td>'+setsText(info.type)+'</td></tr></table>';
+  h+='<label>実際に持ち上げた重量 (kg) <input type="number" id="actualWeight" min="0" step="2.5" value="'+planned+'"></label>';
+  h+='<label>回数 <input type="number" id="actualReps" min="0" step="1"></label>';
+  h+='<label>セット数 <input type="number" id="actualSets" min="0" step="1"></label>';
+  h+='<div><button onclick="recordActual()">実施重量を記録</button></div>';
   h+='<div style="margin-top:10px">';
-  h+='<button onclick="toggleDone()">'+(state.done[i]?'完了を取り消す':'完了にする')+'</button>';
+  h+='<button onclick="toggleDone()">'+(p.done[i]?'完了を取り消す':'完了にする')+'</button>';
   h+='<button onclick="shiftBack()">1日前倒し</button>';
   h+='<button onclick="shiftOne()">1日後ろ倒し</button>';
   h+='</div>';
-  h+='<label>別の日に移す（この日以降のセッションも同じ日数ずれます） <input type="date" id="moveTo" value="'+state.dates[i]+'"></label>';
+  h+='<label>別の日に移す（この日以降のセッションも同じ日数ずれます） <input type="date" id="moveTo" value="'+p.dates[i]+'"></label>';
   h+='<button onclick="moveSel()">この日に移す</button>';
   h+='<p class="note">この詳細を開いたまま、カレンダーの別の日をタップしてもその日に移せます。前倒し・後ろ倒しどちらの場合も、以降のセッションが同じ日数ずれます（前のセッションの日以前には移せません）。</p>';
   h+='<p class="msg" id="dmsg"></p>';
   el.innerHTML=h; el.style.display='block';
+  renderCalendar();
 }
-function hideDetail(){ document.getElementById('detail').style.display='none'; selSession=-1; }
+function hideDetail(){ document.getElementById('detail').style.display='none'; selSession=-1; renderCalendar(); }
+function recordActual(){
+  const p=curProg(); if(!p||selSession<0)return;
+  const info=sessionInfo(selSession);
+  const weight=parseFloat(document.getElementById('actualWeight').value);
+  const dm=document.getElementById('dmsg');
+  if(!weight){ if(dm)dm.textContent='重量を入れてね。'; return; }
+  const reps=parseInt(document.getElementById('actualReps').value,10);
+  const sets=parseInt(document.getElementById('actualSets').value,10);
+  state.history.push({id:'m'+Date.now(),date:p.dates[selSession],lift:LIFT_NAMES[state.currentLift],
+    liftKey:state.currentLift,weight:weight,reps:isNaN(reps)?null:reps,sets:isNaN(sets)?null:sets,
+    note:info.week+'週目 '+info.type+'の日 実施記録',session:selSession,auto:false,actual:true});
+  saveAll(); renderHistory(); renderGraph();
+  showDetail(selSession);
+  var dm2=document.getElementById('dmsg');
+  if(dm2){ dm2.style.color='#2e7d32'; dm2.textContent='記録しました。'; }
+}
 function toggleDone(){
-  if(selSession<0)return;
-  if(state.done[selSession]){ delete state.done[selSession]; removeAutoHistory(selSession); }
-  else{ state.done[selSession]=1; addAutoHistory(selSession); }
-  saveAll(); renderCalendar(); showDetail(selSession); renderHistory(); syncReminderData();
+  const p=curProg(); if(!p||selSession<0)return;
+  if(p.done[selSession]){ delete p.done[selSession]; removeAutoHistory(state.currentLift,selSession); }
+  else{ p.done[selSession]=1; addAutoHistory(state.currentLift,selSession); }
+  p.updatedAt=toIso(new Date());
+  saveAll(); renderCalendar(); showDetail(selSession); renderHistory(); renderGraph(); syncReminderData();
 }
-function shiftOne(){
-  if(selSession<0)return;
-  applyMove(isoAdd(state.dates[selSession],1));
-}
-function shiftBack(){
-  if(selSession<0)return;
-  applyMove(isoAdd(state.dates[selSession],-1));
-}
-function calDayTap(iso){
-  if(selSession<0)return;
-  applyMove(iso);
-}
-function moveSel(){
-  const v=document.getElementById('moveTo').value;
-  if(v)applyMove(v);
-}
+function shiftOne(){ const p=curProg(); if(p&&selSession>=0)applyMove(isoAdd(p.dates[selSession],1)); }
+function shiftBack(){ const p=curProg(); if(p&&selSession>=0)applyMove(isoAdd(p.dates[selSession],-1)); }
+function calDayTap(iso){ if(selSession>=0)applyMove(iso); }
+function moveSel(){ const v=document.getElementById('moveTo').value; if(v)applyMove(v); }
 function applyMove(newIso){
-  const nd=cascadeMove(state.dates,selSession,newIso);
+  const p=curProg(); if(!p||selSession<0)return;
+  const nd=cascadeMove(p.dates,selSession,newIso);
   const dm=document.getElementById('dmsg');
   if(!nd){ if(dm)dm.textContent='前のセッションより前には移せません。'; return; }
-  state.dates=nd; saveAll(); syncReminderData();
+  p.dates=nd; p.updatedAt=toIso(new Date());
+  saveAll(); syncReminderData();
   const d=new Date(newIso+'T00:00:00'); calCursor={y:d.getFullYear(),m:d.getMonth()};
   renderCalendar(); showDetail(selSession);
 }
-// 初期表示：保存済みの内容を復元
-loadAll();
-if(state.rm.bench)document.getElementById('bench').value=state.rm.bench;
-if(state.rm.squat)document.getElementById('squat').value=state.rm.squat;
-if(state.rm.dead)document.getElementById('dead').value=state.rm.dead;
-if(state.settings){
-  document.getElementById('freq').value=state.settings.freq;
-  document.getElementById('start').value=state.settings.start;
-}else{
-  document.getElementById('start').value=toIso(new Date());
+
+/* ---------- 過去のプログラム ---------- */
+function renderPast(){
+  var el=document.getElementById('pastPrograms');
+  if(!state.pastPrograms.length){ el.innerHTML='<p class="note">まだありません。</p>'; return; }
+  var rows=state.pastPrograms.map(function(p,i){return {p:p,i:i};}).reverse().map(function(x){
+    var p=x.p, doneCount=Object.keys(p.done||{}).length;
+    return '<tr><td>'+esc(LIFT_NAMES[p.lift]||p.lift)+'</td><td>1RM '+esc(p.rm)+'kg</td>'+
+      '<td>開始 '+esc(p.start)+'・週'+esc(p.freq)+'回</td><td>完了 '+doneCount+'/'+TOTAL_SESSIONS+'</td>'+
+      '<td>保管日 '+esc(p.archivedAt||'')+'</td>'+
+      '<td><button onclick="restorePast('+x.i+')">復元</button>'+
+      '<button class="del" onclick="deletePast('+x.i+')">削除</button></td></tr>';
+  }).join('');
+  el.innerHTML='<table class="past"><tr><th>種目</th><th>1RM</th><th>設定</th><th>進捗</th><th>保管日</th><th></th></tr>'+rows+'</table>';
 }
-updFreqHint();
-if(state.dates.length){ renderTable(); renderCalendar(); }
-else{ document.getElementById('cal').innerHTML='<p class="note">まだスケジュールがありません。「メニューとスケジュールを作る」を押してね。</p>'; }
+function restorePast(i){
+  var past=state.pastPrograms[i]; if(!past)return;
+  var key=past.lift, name=LIFT_NAMES[key]||key;
+  if(!confirm(name+'の過去プログラム（開始日 '+past.start+'）を現在のプログラムに戻しますか？\n現在のプログラムは過去のプログラムに保管されます。'))return;
+  var current=state.programs[key];
+  if(current&&current.dates&&current.dates.length){
+    state.pastPrograms.push(Object.assign({},current,{lift:key,archivedAt:toIso(new Date())}));
+  }
+  var restored=Object.assign({},past);
+  delete restored.lift; delete restored.archivedAt;
+  state.programs[key]=restored;
+  state.pastPrograms.splice(i,1);
+  state.currentLift=key; graphLift=key;
+  selSession=-1; calCursor=null;
+  saveAll(); syncInputs(); renderAll(); hideDetail(); syncReminderData();
+}
+function deletePast(i){
+  var past=state.pastPrograms[i]; if(!past)return;
+  if(!confirm((LIFT_NAMES[past.lift]||past.lift)+'の過去プログラム（開始日 '+past.start+'）を削除しますか？'))return;
+  state.pastPrograms.splice(i,1);
+  saveAll(); renderPast(); renderLiftPicker();
+}
+
 /* ---------- 記録・履歴 ---------- */
-function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-function addAutoHistory(i){
-  // 完了チェックと連動：そのセッションの予定重量で実施記録を残す（重複は作らない）
-  if(state.history.some(function(r){return r.session===i&&r.auto;}))return;
-  var info=sessionInfo(i);
-  lifts().forEach(function(lf){
-    state.history.push({id:'a'+i+'-'+lf.key+'-'+Date.now(),date:state.dates[i],lift:lf.name,
-      weight:weightFor(lf.rm,info.type,info.weekIdx),reps:null,sets:null,
-      note:info.week+'週目 '+info.type+'の日（'+setsText(info.type)+'）',session:i,auto:true});
+function addAutoHistory(liftKey,i){
+  // 完了チェックと連動：予定重量で実施記録を残す（実施記録や自動記録が既にあれば作らない）
+  var exists=state.history.some(function(r){
+    return r.session===i&&r.liftKey===liftKey&&(r.auto||r.actual);
   });
+  if(exists)return;
+  var p=state.programs[liftKey]; if(!p)return;
+  var info=sessionInfo(i);
+  state.history.push({id:'a'+liftKey+'-'+i+'-'+Date.now(),date:p.dates[i],lift:LIFT_NAMES[liftKey],
+    liftKey:liftKey,weight:weightFor(p.rm,info.type,info.weekIdx),reps:null,sets:null,
+    note:info.week+'週目 '+info.type+'の日（'+setsText(info.type)+'）',session:i,auto:true});
 }
-function removeAutoHistory(i){
-  state.history=state.history.filter(function(r){return !(r.session===i&&r.auto);});
+function removeAutoHistory(liftKey,i){
+  state.history=state.history.filter(function(r){
+    return !(r.session===i&&r.liftKey===liftKey&&r.auto);
+  });
 }
 function addHistory(){
   var msg=document.getElementById('histMsg'); msg.textContent='';
@@ -358,14 +513,15 @@ function addHistory(){
   if(!weight){ msg.textContent='重量を入れてね。'; return; }
   var reps=parseInt(document.getElementById('histReps').value,10);
   var sets=parseInt(document.getElementById('histSets').value,10);
-  state.history.push({id:'m'+Date.now(),date:date,lift:document.getElementById('histLift').value,
+  var lift=document.getElementById('histLift').value;
+  state.history.push({id:'m'+Date.now(),date:date,lift:lift,liftKey:liftKeyOfName(lift),
     weight:weight,reps:isNaN(reps)?null:reps,sets:isNaN(sets)?null:sets,
     note:document.getElementById('histNote').value||'',session:null,auto:false});
-  saveAll(); renderHistory();
+  saveAll(); renderHistory(); renderGraph();
 }
 function deleteHistory(id){
   state.history=state.history.filter(function(r){return r.id!==id;});
-  saveAll(); renderHistory();
+  saveAll(); renderHistory(); renderGraph();
 }
 function renderHistory(){
   var el=document.getElementById('history');
@@ -378,10 +534,104 @@ function renderHistory(){
   el.innerHTML='<table class="hist"><tr><th>日付</th><th>種目</th><th>重量</th><th>メモ</th><th></th></tr>'+rows+'</table>';
 }
 
+/* ---------- グラフ・伸び悩み提案 ---------- */
+var SUGGESTIONS={
+  bench:[
+    {title:'ポーズベンチ',desc:'胸で1〜2秒止めてから挙げる。切り返しの弱さ（スティッキングポイント）対策に。Hの日の一部を置き換えて。'},
+    {title:'ナローベンチ／クローズグリップ',desc:'手幅を狭めて三頭筋を強化。ロックアウトが弱い場合に有効。'},
+    {title:'ダンベルプレス・インクラインプレス',desc:'可動域と胸上部を補強。補助として8〜12回×3セット程度。'},
+    {title:'背中（ローイング・懸垂）の強化',desc:'土台が安定するとプレスが伸びやすい。引く種目を週1〜2回追加。'}
+  ],
+  squat:[
+    {title:'ポーズスクワット',desc:'ボトムで1〜2秒止める。底からの切り返しが弱い場合に。'},
+    {title:'テンポスクワット',desc:'3秒かけて下ろす。フォームの再現性と筋量アップに。'},
+    {title:'レッグプレス・ブルガリアンスクワット',desc:'脚の筋量を補う補助。片脚種目は左右差の是正にも。'},
+    {title:'体幹・グッドモーニング',desc:'上体が前に倒れる場合は背中と体幹の強化を。'}
+  ],
+  dead:[
+    {title:'デフィシットデッドリフト',desc:'台に乗って可動域を広げる。床からの初動が弱い場合に。'},
+    {title:'ブロックプル／ラックプル',desc:'膝上から引く。ロックアウト付近が弱い場合に。'},
+    {title:'ルーマニアンデッドリフト',desc:'ハムストリングスと臀筋を補強。8回×3セット程度。'},
+    {title:'背中・握力の強化',desc:'バーが手から離れる／背中が丸まる場合はローイングや保持系を追加。'}
+  ]
+};
+function renderGraphPicker(){
+  document.getElementById('graphPicker').innerHTML=LIFT_KEYS.map(function(key){
+    return '<button class="'+(key===graphLift?'active':'')+'" aria-pressed="'+(key===graphLift)+
+      '" onclick="selectGraphLift(\''+key+'\')">'+LIFT_NAMES[key]+'</button>';
+  }).join('');
+}
+function selectGraphLift(key){ graphLift=key; renderGraph(); }
+function renderGraph(){
+  renderGraphPicker();
+  var records=state.history.filter(function(r){return r.liftKey===graphLift;});
+  var series=dailyMaxSeries(records);
+  var note=document.getElementById('chartNote');
+  var canvas=document.getElementById('chart');
+  var dpr=window.devicePixelRatio||1;
+  var W=canvas.clientWidth||640, H=260;
+  canvas.width=W*dpr; canvas.height=H*dpr;
+  var ctx=canvas.getContext('2d');
+  ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,W,H);
+  if(series.length<2){
+    ctx.fillStyle='#555'; ctx.font='14px system-ui,sans-serif';
+    ctx.fillText(LIFT_NAMES[graphLift]+'の記録が2日分以上たまるとグラフが出ます。',16,40);
+    note.textContent=series.length?('現在の最大記録：'+series[0].weight+'kg（'+series[0].date+'）'):'';
+    renderPlateau(series);
+    return;
+  }
+  var weights=series.map(function(p){return p.weight;});
+  var maxW=Math.max.apply(null,weights), minW=Math.min.apply(null,weights);
+  var padTop=18,padBottom=30,padLeft=48,padRight=16;
+  var yMax=maxW+2.5, yMin=Math.max(0,Math.floor((minW-5)/2.5)*2.5);
+  if(yMax-yMin<10)yMax=yMin+10;
+  var t0=new Date(series[0].date+'T00:00:00').getTime();
+  var t1=new Date(series[series.length-1].date+'T00:00:00').getTime();
+  if(t1===t0)t1=t0+86400000;
+  function X(date){ return padLeft+(new Date(date+'T00:00:00').getTime()-t0)/(t1-t0)*(W-padLeft-padRight); }
+  function Y(w){ return padTop+(yMax-w)/(yMax-yMin)*(H-padTop-padBottom); }
+  ctx.strokeStyle='#e3d8c6'; ctx.fillStyle='#555'; ctx.font='11px system-ui,sans-serif'; ctx.lineWidth=1;
+  for(var g=0;g<=4;g++){
+    var w=yMin+(yMax-yMin)*g/4, y=Y(w);
+    ctx.beginPath(); ctx.moveTo(padLeft,y); ctx.lineTo(W-padRight,y); ctx.stroke();
+    ctx.fillText(Math.round(w*10)/10+'kg',6,y+4);
+  }
+  ctx.fillText(series[0].date,padLeft,H-10);
+  var lastDate=series[series.length-1].date;
+  ctx.fillText(lastDate,W-padRight-ctx.measureText(lastDate).width,H-10);
+  ctx.strokeStyle='#c68b4e'; ctx.lineWidth=2; ctx.beginPath();
+  series.forEach(function(p,i){ if(i===0)ctx.moveTo(X(p.date),Y(p.weight)); else ctx.lineTo(X(p.date),Y(p.weight)); });
+  ctx.stroke();
+  series.forEach(function(p){
+    ctx.beginPath();
+    ctx.fillStyle=(p.weight===maxW)?'#b91c1c':'#1b1712';
+    ctx.arc(X(p.date),Y(p.weight),p.weight===maxW?4:3,0,Math.PI*2);
+    ctx.fill();
+  });
+  ctx.fillStyle='#b91c1c'; ctx.font='bold 12px system-ui,sans-serif';
+  ctx.fillText('MAX '+maxW+'kg',padLeft,14);
+  note.textContent=LIFT_NAMES[graphLift]+'：日ごとの最大重量の推移（'+series.length+'日分）。赤い点が最大記録。';
+  renderPlateau(series);
+}
+function renderPlateau(series){
+  var box=document.getElementById('plateauBox');
+  var pl=detectPlateau(series,toIso(new Date()));
+  if(!pl){ box.innerHTML=''; return; }
+  var items=(SUGGESTIONS[graphLift]||[]).map(function(s){
+    return '<li><b>'+esc(s.title)+'</b>：'+esc(s.desc)+'</li>';
+  }).join('');
+  box.innerHTML='<div class="plateau"><h3>'+LIFT_NAMES[graphLift]+'が伸び悩んでいるかも</h3>'+
+    '<p>最大記録 '+pl.maxWeight+'kg（'+pl.lastMaxDate+'）から'+pl.daysSince+'日、記録は'+pl.recordsAfter+'日分あるのに更新できていません。'+
+    '重量を少し落として量を積む、補助種目を入れる、休息・食事を見直す、のどれかを試してみて。</p>'+
+    '<p><b>おすすめの補助トレーニング</b></p><ul>'+items+'</ul></div>';
+}
+
 /* ---------- データエクスポート ---------- */
 function exportData(){
-  var data={app:'hps-menu',exportedAt:new Date().toISOString(),rm:state.rm,settings:state.settings,
-    dates:state.dates,done:state.done,history:state.history,notify:state.notify};
+  var data={app:'hps-menu',version:2,exportedAt:new Date().toISOString(),
+    currentLift:state.currentLift,programs:state.programs,pastPrograms:state.pastPrograms,
+    history:state.history,notify:state.notify};
   var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   var a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
@@ -406,30 +656,43 @@ function notifyUser(title,body){
     try{new Notification(title,{body:body});}catch(e){}
   }
 }
-function reminderText(i){
-  var info=sessionInfo(i), L=lifts();
-  var w=L.length?(' '+L[0].name+' '+weightFor(L[0].rm,info.type,info.weekIdx)+'kg'):'';
-  return info.week+'週目 '+info.type+'の日です。'+w+'（'+setsText(info.type)+'）';
+function reminderText(liftKey,i){
+  var p=state.programs[liftKey], info=sessionInfo(i);
+  return LIFT_NAMES[liftKey]+' '+info.week+'週目 '+info.type+'の日です。'+
+    weightFor(p.rm,info.type,info.weekIdx)+'kg（'+setsText(info.type)+'）';
+}
+function allSessions(){
+  var out=[];
+  LIFT_KEYS.forEach(function(key){
+    var p=state.programs[key];
+    if(!p||!p.dates)return;
+    p.dates.forEach(function(d,i){
+      out.push({liftKey:key,date:d,idx:i,done:!!p.done[i],
+        key:key+'#'+d+'#'+i,text:reminderText(key,i)});
+    });
+  });
+  return out;
 }
 function checkReminder(){
   if(!state.notify.enabled)return;
   var today=toIso(new Date());
-  var idx=state.dates.indexOf(today);
-  if(idx<0||state.done[idx])return;
+  var todays=allSessions().filter(function(s){return s.date===today&&!s.done;});
+  if(!todays.length)return;
   var now=new Date();
   var hhmm=('0'+now.getHours()).slice(-2)+':'+('0'+now.getMinutes()).slice(-2);
   if(hhmm<state.notify.time)return;
-  var key=today+'#'+idx;
+  var key=todays.map(function(s){return s.key;}).join('|');
   if(state.notify.lastNotified===key)return;
   state.notify.lastNotified=key; saveAll(); syncReminderData();
-  notifyUser('今日はトレーニングの日',reminderText(idx));
+  notifyUser('今日はトレーニングの日',todays.map(function(s){return s.text;}).join(' / '));
 }
 // SWのperiodic syncから読めるよう、予定をCache Storageへ書き出す（SWはlocalStorageを読めないため）
 function syncReminderData(){
   if(!('caches' in window))return;
+  var sessions=allSessions();
   var payload={enabled:!!state.notify.enabled,time:state.notify.time,lastNotified:state.notify.lastNotified,
-    dates:state.dates,done:state.done,
-    sessions:state.dates.map(function(d,i){return {date:d,text:reminderText(i)};})};
+    sessions:sessions.map(function(s){return {date:s.date,text:s.text,done:s.done,key:s.key};}),
+    done:sessions.map(function(s){return s.done?1:0;})};
   caches.open('hps-reminder-data').then(function(c){
     c.put('reminder.json',new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json'}}));
   }).catch(function(){});
@@ -460,11 +723,19 @@ function registerPeriodicSync(){
   }).catch(function(){});
 }
 
-/* ---------- 追加機能の初期化 ---------- */
+/* ---------- 初期化 ---------- */
+function renderAll(){
+  renderLiftPicker(); renderTable(); renderCalendar(); renderPast(); renderHistory(); renderGraph();
+}
+loadAll();
+graphLift=state.currentLift;
+syncInputs();
+renderAll();
 document.getElementById('histDate').value=toIso(new Date());
 document.getElementById('notifyOn').checked=!!state.notify.enabled;
 document.getElementById('notifyTime').value=state.notify.time||'07:00';
-renderHistory(); notifyStatusText();
+notifyStatusText();
+window.addEventListener('resize',renderGraph);
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js').then(function(){
     syncReminderData();
