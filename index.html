@@ -126,6 +126,29 @@ table.cal.picking td{cursor:pointer}
 <p class="msg" id="histMsg"></p>
 <div id="history"></div>
 
+<h2>補助種目の記録</h2>
+<p class="note">ポーズベンチやナローベンチなどの補助種目を記録できます。どのメイン種目の補助かも紐づけられます。伸び悩み提案の「記録する」ボタンからも入力できます。</p>
+<label>日付 <input type="date" id="accDate"></label>
+<label>メイン種目（補助の対象）
+  <select id="accMainLift" onchange="renderAccNameOptions()">
+    <option value="bench">ベンチプレス</option>
+    <option value="squat">スクワット</option>
+    <option value="dead">デッドリフト</option>
+    <option value="">なし（単独）</option>
+  </select>
+</label>
+<label>補助種目
+  <select id="accNameSelect" onchange="onAccNameSelect()"></select>
+</label>
+<label id="accNameFreeLabel" style="display:none">補助種目名（自由入力） <input type="text" id="accNameFree" placeholder="例：インクラインダンベルプレス"></label>
+<label>重量 (kg) <input type="number" id="accWeight" min="0" step="2.5"></label>
+<label>回数 <input type="number" id="accReps" min="0" step="1"></label>
+<label>セット数 <input type="number" id="accSets" min="0" step="1"></label>
+<label>メモ <input type="text" id="accNote" placeholder="任意"></label>
+<div><button onclick="addAccessory()">補助種目の記録を追加</button></div>
+<p class="msg" id="accMsg"></p>
+<div id="accessoryHistory"></div>
+
 <h2>重量の推移グラフ</h2>
 <div class="lift-picker" id="graphPicker"></div>
 <canvas id="chart"></canvas>
@@ -134,7 +157,7 @@ table.cal.picking td{cursor:pointer}
 
 <h2>データ</h2>
 <div><button onclick="exportData()">データをJSONでエクスポート</button></div>
-<p class="note">種目ごとのプログラム・過去のプログラム・記録・通知設定をまとめてダウンロードします。</p>
+<p class="note">種目ごとのプログラム・過去のプログラム・記録・補助種目の記録・通知設定をまとめてダウンロードします。</p>
 
 <p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、開始日から週の回数に合わせた間隔（週3回なら2〜3日おき）で割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。日にちが合わないときは、セッションの日をタップして詳細を開き、前倒し・後ろ倒しできます（以降の日も同じ日数ずれます）。詳細を開いたまま別の日をタップしても移せます。設定・スケジュール・完了状態は種目ごとにこの端末に保存されます。</p>
 <p class="note">重い重量の日はフォームが崩れない範囲で。ウォームアップを入れて、無理のない重量から。</p>
@@ -198,7 +221,7 @@ function migrateLegacy(old){
     return c;
   });
   return {version:2,currentLift:currentLift,programs:programs,pastPrograms:[],
-    history:history,notify:old.notify||{enabled:false,time:'07:00',lastNotified:''}};
+    history:history,accessories:[],notify:old.notify||{enabled:false,time:'07:00',lastNotified:''}};
 }
 // 記録から日ごとの最大重量の系列を作る（グラフ用）
 function dailyMaxSeries(records){
@@ -228,7 +251,7 @@ function detectPlateau(series,todayIso){
 <script>
 var LS_V2='hps_v2';
 var LS_OLD={rm:'hps_rm',set:'hps_settings',dates:'hps_dates',done:'hps_done',hist:'hps_history',notify:'hps_notify'};
-var state={version:2,currentLift:'bench',programs:{},pastPrograms:[],history:[],
+var state={version:2,currentLift:'bench',programs:{},pastPrograms:[],history:[],accessories:[],
   notify:{enabled:false,time:'07:00',lastNotified:''}};
 var calCursor=null; // {y, m} 表示中の月
 var selSession=-1;
@@ -244,6 +267,7 @@ function loadAll(){
       state=v2;
       if(!state.pastPrograms)state.pastPrograms=[];
       if(!state.history)state.history=[];
+      if(!Array.isArray(state.accessories))state.accessories=[];
       if(!state.notify)state.notify={enabled:false,time:'07:00',lastNotified:''};
       if(LIFT_KEYS.indexOf(state.currentLift)<0)state.currentLift='bench';
       return;
@@ -288,6 +312,8 @@ function syncInputs(){
   document.getElementById('freq').value=p?p.freq:3;
   document.getElementById('start').value=(p&&p.start)?p.start:toIso(new Date());
   document.getElementById('histLift').value=LIFT_NAMES[state.currentLift];
+  var accMain=document.getElementById('accMainLift');
+  if(accMain){ accMain.value=state.currentLift; renderAccNameOptions(); }
   updFreqHint();
 }
 function selectLift(key){
@@ -555,6 +581,85 @@ var SUGGESTIONS={
     {title:'背中・握力の強化',desc:'バーが手から離れる／背中が丸まる場合はローイングや保持系を追加。'}
   ]
 };
+/* ---------- 補助種目の記録 ---------- */
+function accessoryNamesFor(mainLift){
+  var list=(SUGGESTIONS[mainLift]||[]).map(function(s){return s.title;});
+  // メイン種目なしのときは全種目の提案をまとめて出す
+  if(!mainLift){
+    list=[];
+    LIFT_KEYS.forEach(function(k){
+      (SUGGESTIONS[k]||[]).forEach(function(s){ if(list.indexOf(s.title)<0)list.push(s.title); });
+    });
+  }
+  return list;
+}
+function renderAccNameOptions(keepValue){
+  var mainLift=document.getElementById('accMainLift').value;
+  var sel=document.getElementById('accNameSelect');
+  var prev=keepValue!==undefined?keepValue:sel.value;
+  var names=accessoryNamesFor(mainLift);
+  sel.innerHTML=names.map(function(n){
+    return '<option value="'+esc(n)+'">'+esc(n)+'</option>';
+  }).join('')+'<option value="__free__">自由入力…</option>';
+  if(prev&&names.indexOf(prev)>=0)sel.value=prev;
+  else if(prev==='__free__')sel.value='__free__';
+  onAccNameSelect();
+}
+function onAccNameSelect(){
+  var isFree=document.getElementById('accNameSelect').value==='__free__';
+  document.getElementById('accNameFreeLabel').style.display=isFree?'block':'none';
+}
+function prefillAccessory(mainLift,name){
+  // 伸び悩み提案からワンタップで記録入力へ
+  document.getElementById('accMainLift').value=mainLift||'';
+  renderAccNameOptions(name);
+  if(document.getElementById('accNameSelect').value!==name){
+    document.getElementById('accNameSelect').value='__free__';
+    document.getElementById('accNameFree').value=name;
+    onAccNameSelect();
+  }
+  if(!document.getElementById('accDate').value)document.getElementById('accDate').value=toIso(new Date());
+  var msg=document.getElementById('accMsg');
+  msg.style.color='#2e7d32';
+  msg.textContent='「'+name+'」の記録を入力してね。';
+  document.getElementById('accWeight').scrollIntoView({behavior:'smooth',block:'center'});
+  document.getElementById('accWeight').focus();
+}
+function addAccessory(){
+  var msg=document.getElementById('accMsg'); msg.textContent=''; msg.style.color='';
+  var selVal=document.getElementById('accNameSelect').value;
+  var name=selVal==='__free__'?document.getElementById('accNameFree').value.trim():selVal;
+  if(!name){ msg.textContent='補助種目名を入れてね。'; return; }
+  var weight=parseFloat(document.getElementById('accWeight').value);
+  var reps=parseInt(document.getElementById('accReps').value,10);
+  var sets=parseInt(document.getElementById('accSets').value,10);
+  state.accessories.push({id:'acc'+Date.now()+'-'+Math.floor(Math.random()*1e6),
+    date:document.getElementById('accDate').value||toIso(new Date()),
+    mainLift:document.getElementById('accMainLift').value||'',
+    name:name,
+    weight:isNaN(weight)?null:weight,
+    reps:isNaN(reps)?null:reps,
+    sets:isNaN(sets)?null:sets,
+    note:document.getElementById('accNote').value||''});
+  saveAll(); renderAccessoryHistory();
+  msg.style.color='#2e7d32'; msg.textContent='記録しました。';
+}
+function deleteAccessory(id){
+  state.accessories=state.accessories.filter(function(r){return r.id!==id;});
+  saveAll(); renderAccessoryHistory();
+}
+function renderAccessoryHistory(){
+  var el=document.getElementById('accessoryHistory');
+  if(!state.accessories.length){ el.innerHTML='<p class="note">まだ補助種目の記録がありません。</p>'; return; }
+  var rows=state.accessories.slice().sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0;}).map(function(r){
+    var main=r.mainLift?(LIFT_NAMES[r.mainLift]||r.mainLift)+'の補助':'単独';
+    var w=(r.weight!=null)?esc(r.weight)+'kg':'—';
+    var vol=(r.reps&&r.sets)?'（'+r.reps+'回×'+r.sets+'セット）':'';
+    return '<tr><td>'+esc(r.date)+'</td><td>'+esc(r.name)+'<br><span class="note">'+esc(main)+'</span></td><td>'+w+vol+'</td><td>'+esc(r.note)+'</td>'+
+      '<td><button class="del" onclick="deleteAccessory(\''+esc(r.id)+'\')">削除</button></td></tr>';
+  }).join('');
+  el.innerHTML='<table class="hist"><tr><th>日付</th><th>補助種目</th><th>重量</th><th>メモ</th><th></th></tr>'+rows+'</table>';
+}
 function renderGraphPicker(){
   document.getElementById('graphPicker').innerHTML=LIFT_KEYS.map(function(key){
     return '<button class="'+(key===graphLift?'active':'')+'" aria-pressed="'+(key===graphLift)+
@@ -619,7 +724,9 @@ function renderPlateau(series){
   var pl=detectPlateau(series,toIso(new Date()));
   if(!pl){ box.innerHTML=''; return; }
   var items=(SUGGESTIONS[graphLift]||[]).map(function(s){
-    return '<li><b>'+esc(s.title)+'</b>：'+esc(s.desc)+'</li>';
+    var jsTitle=s.title.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    return '<li><b>'+esc(s.title)+'</b>：'+esc(s.desc)+
+      ' <button onclick="prefillAccessory(\''+graphLift+'\',\''+esc(jsTitle)+'\')">記録する</button></li>';
   }).join('');
   box.innerHTML='<div class="plateau"><h3>'+LIFT_NAMES[graphLift]+'が伸び悩んでいるかも</h3>'+
     '<p>最大記録 '+pl.maxWeight+'kg（'+pl.lastMaxDate+'）から'+pl.daysSince+'日、記録は'+pl.recordsAfter+'日分あるのに更新できていません。'+
@@ -631,7 +738,7 @@ function renderPlateau(series){
 function exportData(){
   var data={app:'hps-menu',version:2,exportedAt:new Date().toISOString(),
     currentLift:state.currentLift,programs:state.programs,pastPrograms:state.pastPrograms,
-    history:state.history,notify:state.notify};
+    history:state.history,accessories:state.accessories,notify:state.notify};
   var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   var a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
@@ -725,13 +832,14 @@ function registerPeriodicSync(){
 
 /* ---------- 初期化 ---------- */
 function renderAll(){
-  renderLiftPicker(); renderTable(); renderCalendar(); renderPast(); renderHistory(); renderGraph();
+  renderLiftPicker(); renderTable(); renderCalendar(); renderPast(); renderHistory(); renderAccessoryHistory(); renderGraph();
 }
 loadAll();
 graphLift=state.currentLift;
 syncInputs();
 renderAll();
 document.getElementById('histDate').value=toIso(new Date());
+document.getElementById('accDate').value=toIso(new Date());
 document.getElementById('notifyOn').checked=!!state.notify.enabled;
 document.getElementById('notifyTime').value=state.notify.time||'07:00';
 notifyStatusText();
