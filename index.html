@@ -46,6 +46,8 @@ table.cal.picking td{cursor:pointer}
 #detail{border:1px solid #d8cbb8;border-radius:8px;padding:12px 14px;margin-top:14px;display:none;background:#fff}
 #detail h3{margin:4px 0 8px;font-size:16px}
 .msg{font-size:13px;color:#b91c1c;min-height:1.2em}
+.hist td{text-align:left}
+.hist .del{background:#fff;color:#b91c1c;border:1px solid #d8cbb8;padding:2px 8px;font-size:13px;margin:0}
 </style>
 </head>
 <body>
@@ -84,6 +86,35 @@ table.cal.picking td{cursor:pointer}
 <h2>6週間の重量表</h2>
 <div id="out"></div>
 
+<h2>通知リマインド</h2>
+<label><input type="checkbox" id="notifyOn" onchange="onNotifyToggle()"> トレーニング予定日に通知する</label>
+<label>通知時刻 <input type="time" id="notifyTime" value="07:00" onchange="onNotifyTime()"></label>
+<p class="note" id="notifyStatus"></p>
+<p class="note">予定日の指定時刻以降にアプリを開いたとき（または対応ブラウザの定期同期時）に通知します。アプリを閉じている間の正確な時刻の通知は、ブラウザの仕様上保証されません。</p>
+
+<h2>トレーニング記録・履歴</h2>
+<p class="note">カレンダーでセッションを「完了」にすると、その日の実施記録が自動で残ります。手動でも追加できます。</p>
+<label>日付 <input type="date" id="histDate"></label>
+<label>種目
+  <select id="histLift">
+    <option value="ベンチプレス">ベンチプレス</option>
+    <option value="スクワット">スクワット</option>
+    <option value="デッドリフト">デッドリフト</option>
+    <option value="その他">その他</option>
+  </select>
+</label>
+<label>重量 (kg) <input type="number" id="histWeight" min="0" step="2.5"></label>
+<label>回数 <input type="number" id="histReps" min="0" step="1"></label>
+<label>セット数 <input type="number" id="histSets" min="0" step="1"></label>
+<label>メモ <input type="text" id="histNote" placeholder="任意"></label>
+<div><button onclick="addHistory()">記録を追加</button></div>
+<p class="msg" id="histMsg"></p>
+<div id="history"></div>
+
+<h2>データ</h2>
+<div><button onclick="exportData()">データをJSONでエクスポート</button></div>
+<p class="note">設定・スケジュール・完了状態・記録・通知設定をまとめてダウンロードします。</p>
+
 <p class="note">メニューの前提：H＝75%×8回×5セット（全週共通）、P＝1回×4〜5セット、S＝限界まで×3セット、6週の最後にMAX測定。P・Sの週ごとの%は標準の刻み（P：80→80→85→85→90→90、S：85→87.5→90→90→92.5→95）で計算しています。スケジュールはH→P→Sの順に、開始日から週の回数に合わせた間隔（週3回なら2〜3日おき）で割り当てます。週3回未満だと、プログラムの1週分（3セッション）が暦の週をまたいで進みます。日にちが合わないときは、セッションの日をタップして詳細を開き、前倒し・後ろ倒しできます（以降の日も同じ日数ずれます）。詳細を開いたまま別の日をタップしても移せます。設定・スケジュール・完了状態はこの端末に保存されます。</p>
 <p class="note">重い重量の日はフォームが崩れない範囲で。ウォームアップを入れて、無理のない重量から。</p>
 
@@ -115,8 +146,8 @@ function cascadeMove(dates,i,newIso){
 function sessionInfo(i){ return {week:Math.floor(i/3)+1, weekIdx:Math.floor(i/3), type:TYPES[i%3]}; }
 </script>
 <script>
-var LS={rm:'hps_rm',set:'hps_settings',dates:'hps_dates',done:'hps_done'};
-var state={rm:{},settings:null,dates:[],done:{}};
+var LS={rm:'hps_rm',set:'hps_settings',dates:'hps_dates',done:'hps_done',hist:'hps_history',notify:'hps_notify'};
+var state={rm:{},settings:null,dates:[],done:{},history:[],notify:{enabled:false,time:'07:00',lastNotified:''}};
 var calCursor=null; // {y, m} 表示中の月
 var selSession=-1;
 
@@ -126,6 +157,8 @@ function saveAll(){
     localStorage.setItem(LS.set,JSON.stringify(state.settings));
     localStorage.setItem(LS.dates,JSON.stringify(state.dates));
     localStorage.setItem(LS.done,JSON.stringify(state.done));
+    localStorage.setItem(LS.hist,JSON.stringify(state.history));
+    localStorage.setItem(LS.notify,JSON.stringify(state.notify));
   }catch(e){}
 }
 function loadAll(){
@@ -134,6 +167,9 @@ function loadAll(){
     state.settings=JSON.parse(localStorage.getItem(LS.set)||'null');
     state.dates=JSON.parse(localStorage.getItem(LS.dates)||'[]');
     state.done=JSON.parse(localStorage.getItem(LS.done)||'{}');
+    state.history=JSON.parse(localStorage.getItem(LS.hist)||'[]');
+    var n=JSON.parse(localStorage.getItem(LS.notify)||'null');
+    if(n)state.notify=n;
   }catch(e){}
 }
 function lifts(){
@@ -170,7 +206,7 @@ function buildAll(){
   state.done={};
   selSession=-1;
   saveAll();
-  renderTable(); renderCalendar(); hideDetail();
+  renderTable(); renderCalendar(); hideDetail(); syncReminderData();
 }
 function renderTable(){
   const L=lifts(); const out=document.getElementById('out');
@@ -258,8 +294,9 @@ function showDetail(i){
 function hideDetail(){ document.getElementById('detail').style.display='none'; selSession=-1; }
 function toggleDone(){
   if(selSession<0)return;
-  if(state.done[selSession])delete state.done[selSession]; else state.done[selSession]=1;
-  saveAll(); renderCalendar(); showDetail(selSession);
+  if(state.done[selSession]){ delete state.done[selSession]; removeAutoHistory(selSession); }
+  else{ state.done[selSession]=1; addAutoHistory(selSession); }
+  saveAll(); renderCalendar(); showDetail(selSession); renderHistory(); syncReminderData();
 }
 function shiftOne(){
   if(selSession<0)return;
@@ -281,7 +318,7 @@ function applyMove(newIso){
   const nd=cascadeMove(state.dates,selSession,newIso);
   const dm=document.getElementById('dmsg');
   if(!nd){ if(dm)dm.textContent='前のセッションより前には移せません。'; return; }
-  state.dates=nd; saveAll();
+  state.dates=nd; saveAll(); syncReminderData();
   const d=new Date(newIso+'T00:00:00'); calCursor={y:d.getFullYear(),m:d.getMonth()};
   renderCalendar(); showDetail(selSession);
 }
@@ -299,7 +336,144 @@ if(state.settings){
 updFreqHint();
 if(state.dates.length){ renderTable(); renderCalendar(); }
 else{ document.getElementById('cal').innerHTML='<p class="note">まだスケジュールがありません。「メニューとスケジュールを作る」を押してね。</p>'; }
-if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(function(){}); }
+/* ---------- 記録・履歴 ---------- */
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function addAutoHistory(i){
+  // 完了チェックと連動：そのセッションの予定重量で実施記録を残す（重複は作らない）
+  if(state.history.some(function(r){return r.session===i&&r.auto;}))return;
+  var info=sessionInfo(i);
+  lifts().forEach(function(lf){
+    state.history.push({id:'a'+i+'-'+lf.key+'-'+Date.now(),date:state.dates[i],lift:lf.name,
+      weight:weightFor(lf.rm,info.type,info.weekIdx),reps:null,sets:null,
+      note:info.week+'週目 '+info.type+'の日（'+setsText(info.type)+'）',session:i,auto:true});
+  });
+}
+function removeAutoHistory(i){
+  state.history=state.history.filter(function(r){return !(r.session===i&&r.auto);});
+}
+function addHistory(){
+  var msg=document.getElementById('histMsg'); msg.textContent='';
+  var date=document.getElementById('histDate').value||toIso(new Date());
+  var weight=parseFloat(document.getElementById('histWeight').value);
+  if(!weight){ msg.textContent='重量を入れてね。'; return; }
+  var reps=parseInt(document.getElementById('histReps').value,10);
+  var sets=parseInt(document.getElementById('histSets').value,10);
+  state.history.push({id:'m'+Date.now(),date:date,lift:document.getElementById('histLift').value,
+    weight:weight,reps:isNaN(reps)?null:reps,sets:isNaN(sets)?null:sets,
+    note:document.getElementById('histNote').value||'',session:null,auto:false});
+  saveAll(); renderHistory();
+}
+function deleteHistory(id){
+  state.history=state.history.filter(function(r){return r.id!==id;});
+  saveAll(); renderHistory();
+}
+function renderHistory(){
+  var el=document.getElementById('history');
+  if(!state.history.length){ el.innerHTML='<p class="note">まだ記録がありません。</p>'; return; }
+  var rows=state.history.slice().sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0;}).map(function(r){
+    var vol=(r.reps&&r.sets)?'（'+r.reps+'回×'+r.sets+'セット）':'';
+    return '<tr><td>'+esc(r.date)+'</td><td>'+esc(r.lift)+'</td><td>'+esc(r.weight)+'kg'+vol+'</td><td>'+esc(r.note)+'</td>'+
+      '<td><button class="del" onclick="deleteHistory(\''+esc(r.id)+'\')">削除</button></td></tr>';
+  }).join('');
+  el.innerHTML='<table class="hist"><tr><th>日付</th><th>種目</th><th>重量</th><th>メモ</th><th></th></tr>'+rows+'</table>';
+}
+
+/* ---------- データエクスポート ---------- */
+function exportData(){
+  var data={app:'hps-menu',exportedAt:new Date().toISOString(),rm:state.rm,settings:state.settings,
+    dates:state.dates,done:state.done,history:state.history,notify:state.notify};
+  var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='hps-data-'+toIso(new Date())+'.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+}
+
+/* ---------- 通知リマインド ----------
+   PWA単体の限界：アプリを閉じている間の「指定時刻ちょうど」の通知は保証できない。
+   実装範囲は (1) アプリ起動中・表示復帰時のチェック、(2) 対応ブラウザ（Android Chromeで
+   インストール済みPWA等）のPeriodic Background Sync経由のチェック（間隔はブラウザ任せで
+   最短でも数時間〜半日程度）。正確な定時通知が必要な場合は、Capacitor等でネイティブ化し
+   notifyUser() の中身をローカル通知（LocalNotifications.schedule）に差し替える想定。 */
+function notifyUser(title,body){
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  if(navigator.serviceWorker&&navigator.serviceWorker.ready){
+    navigator.serviceWorker.ready.then(function(reg){
+      reg.showNotification(title,{body:body,icon:'icon-192.png',tag:'hps-reminder'});
+    }).catch(function(){ try{new Notification(title,{body:body});}catch(e){} });
+  }else{
+    try{new Notification(title,{body:body});}catch(e){}
+  }
+}
+function reminderText(i){
+  var info=sessionInfo(i), L=lifts();
+  var w=L.length?(' '+L[0].name+' '+weightFor(L[0].rm,info.type,info.weekIdx)+'kg'):'';
+  return info.week+'週目 '+info.type+'の日です。'+w+'（'+setsText(info.type)+'）';
+}
+function checkReminder(){
+  if(!state.notify.enabled)return;
+  var today=toIso(new Date());
+  var idx=state.dates.indexOf(today);
+  if(idx<0||state.done[idx])return;
+  var now=new Date();
+  var hhmm=('0'+now.getHours()).slice(-2)+':'+('0'+now.getMinutes()).slice(-2);
+  if(hhmm<state.notify.time)return;
+  var key=today+'#'+idx;
+  if(state.notify.lastNotified===key)return;
+  state.notify.lastNotified=key; saveAll(); syncReminderData();
+  notifyUser('今日はトレーニングの日',reminderText(idx));
+}
+// SWのperiodic syncから読めるよう、予定をCache Storageへ書き出す（SWはlocalStorageを読めないため）
+function syncReminderData(){
+  if(!('caches' in window))return;
+  var payload={enabled:!!state.notify.enabled,time:state.notify.time,lastNotified:state.notify.lastNotified,
+    dates:state.dates,done:state.done,
+    sessions:state.dates.map(function(d,i){return {date:d,text:reminderText(i)};})};
+  caches.open('hps-reminder-data').then(function(c){
+    c.put('reminder.json',new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json'}}));
+  }).catch(function(){});
+}
+function notifyStatusText(){
+  var el=document.getElementById('notifyStatus');
+  if(!('Notification' in window)){ el.textContent='このブラウザは通知に対応していません。'; return; }
+  if(Notification.permission==='denied')el.textContent='通知がブロックされています。ブラウザ／端末の設定で許可してください。';
+  else if(state.notify.enabled&&Notification.permission==='granted')el.textContent='通知オン：予定日の'+state.notify.time+'以降に通知します。';
+  else el.textContent='通知はオフです。';
+}
+function onNotifyToggle(){
+  var on=document.getElementById('notifyOn').checked;
+  state.notify.enabled=on; saveAll(); syncReminderData(); notifyStatusText();
+  if(on&&'Notification' in window&&Notification.permission==='default'){
+    Notification.requestPermission().then(function(){ notifyStatusText(); registerPeriodicSync(); checkReminder(); });
+  }else if(on){ registerPeriodicSync(); checkReminder(); }
+}
+function onNotifyTime(){
+  state.notify.time=document.getElementById('notifyTime').value||'07:00';
+  saveAll(); syncReminderData(); notifyStatusText(); checkReminder();
+}
+function registerPeriodicSync(){
+  if(!navigator.serviceWorker||!navigator.serviceWorker.ready)return;
+  navigator.serviceWorker.ready.then(function(reg){
+    if(!('periodicSync' in reg))return;
+    reg.periodicSync.register('hps-reminder',{minInterval:12*60*60*1000}).catch(function(){});
+  }).catch(function(){});
+}
+
+/* ---------- 追加機能の初期化 ---------- */
+document.getElementById('histDate').value=toIso(new Date());
+document.getElementById('notifyOn').checked=!!state.notify.enabled;
+document.getElementById('notifyTime').value=state.notify.time||'07:00';
+renderHistory(); notifyStatusText();
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').then(function(){
+    syncReminderData();
+    if(state.notify.enabled)registerPeriodicSync();
+    checkReminder();
+  }).catch(function(){});
+}
+document.addEventListener('visibilitychange',function(){ if(!document.hidden)checkReminder(); });
+setInterval(checkReminder,60000);
 </script>
 </body>
 </html>
